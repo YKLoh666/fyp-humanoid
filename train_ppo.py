@@ -10,7 +10,7 @@ from mani_skill.vector.wrappers.gymnasium import ManiSkillVectorEnv
 # --- 1. Hyperparameters ---
 ENV_ID = "UnitreeG1TransportBox-v1"
 NUM_ENVS = 512           # Number of parallel GPU environments
-NUM_STEPS = 20           # Steps per environment per PPO rollout phase
+NUM_STEPS = 100           # Steps per environment per PPO rollout phase
 TOTAL_TIMESTEPS = 10_000_000
 LR = 3e-4
 GAMMA = 0.99
