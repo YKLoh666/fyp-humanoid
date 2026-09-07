@@ -5,17 +5,15 @@ requires-python = ">=3.10,<3.11"
 environments = ["sys_platform == 'linux'"]
 dependencies = [
     "robosuite",
-    "mujoco",
-    "fastapi",
-    "uvicorn",
-    "mediapipe==0.10.35",
+    "mujoco>=3.3.0,<3.10",
     "opencv-python",
     "torch",
     "torchvision",
-    "wilor-mini @ git+https://github.com/warmshao/WiLoR-mini.git",
-    "numpy<2",
-    "dill",
+    "numpy",
     "import-ipynb",
+    "urdf-to-mjcf",
+    "urdf-parser-py",
+    "robola>=0.2.4",
 ]
 
 [[tool.uv.index]]

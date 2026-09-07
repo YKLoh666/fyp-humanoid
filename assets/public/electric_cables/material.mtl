@@ -1,0 +1,15 @@
+# https://github.com/mikedh/trimesh
+
+newmtl modular_electric_cables_boxes
+Ka 0.40000000 0.40000000 0.40000000
+Kd 0.40000000 0.40000000 0.40000000
+Ks 0.40000000 0.40000000 0.40000000
+Ns 1.00000000
+map_Kd modular_electric_cables_boxes.png
+
+newmtl modular_electric_cables
+Ka 0.40000000 0.40000000 0.40000000
+Kd 0.40000000 0.40000000 0.40000000
+Ks 0.40000000 0.40000000 0.40000000
+Ns 1.00000000
+map_Kd modular_electric_cables.png

@@ -1,0 +1,755 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="H2Loop">
+  <!--robola compile-->
+  <compiler angle="radian" meshdir="./" />
+
+  <visual>
+    <global offwidth="3840" offheight="2160" />
+  </visual>
+
+  <asset>
+    <texture type="2d" colorspace="auto" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300" />
+    <texture type="skybox" colorspace="auto" name="texture_1_" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072" />
+    <material name="dark" rgba="0.4 0.4 0.4 1" />
+    <material name="white" rgba="0.7 0.7 0.7 1" />
+    <material name="transparent" rgba="0.7 0.7 0.7 0.3" />
+    <material name="green" rgba="0 1 0 1" />
+    <material name="blue" rgba="0 0 1 1" />
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2" />
+    <mesh name="pelvis_collision_pelvis" file="meshes/meshes/pelvis.stl" />
+    <mesh name="pelvis_pelvis" file="meshes/meshes/pelvis.stl" />
+    <mesh name="left_hip_pitch_link_left_hip_pitch_link" file="meshes/meshes/left_hip_pitch_link.stl" />
+    <mesh name="left_hip_roll_link_left_hip_roll_link" file="meshes/meshes/left_hip_roll_link.stl" />
+    <mesh name="left_hip_yaw_link_collision_left_hip_yaw_link" content_type="model/stl" file="meshes/meshes/left_hip_yaw_link.stl" />
+    <mesh name="left_hip_yaw_link_left_hip_yaw_link" file="meshes/meshes/left_hip_yaw_link.stl" />
+    <mesh name="left_knee_link_left_knee_link" file="meshes/meshes/left_knee_link.stl" />
+    <mesh name="left_ankle_roll_link_left_ankle_roll_link" file="meshes/meshes/left_ankle_roll_link.stl" />
+    <mesh name="left_ankle_pitch_link_collision_left_ankle_pitch_link" content_type="model/stl" file="meshes/meshes/left_ankle_pitch_link.stl" />
+    <mesh name="left_ankle_pitch_link_left_ankle_pitch_link" file="meshes/meshes/left_ankle_pitch_link.stl" />
+    <mesh name="left_ankle_A_link_collision_left_ankle_A_link" content_type="model/stl" file="meshes/meshes/left_ankle_A_link.STL" />
+    <mesh name="left_ankle_A_link_left_ankle_A_link" file="meshes/meshes/left_ankle_A_link.STL" />
+    <mesh name="right_hip_pitch_link_right_hip_pitch_link" file="meshes/meshes/right_hip_pitch_link.stl" />
+    <mesh name="right_hip_roll_link_right_hip_roll_link" file="meshes/meshes/right_hip_roll_link.stl" />
+    <mesh name="right_hip_yaw_link_collision_right_hip_yaw_link" content_type="model/stl" file="meshes/meshes/right_hip_yaw_link.stl" />
+    <mesh name="right_hip_yaw_link_right_hip_yaw_link" file="meshes/meshes/right_hip_yaw_link.stl" />
+    <mesh name="right_knee_link_right_knee_link" file="meshes/meshes/right_knee_link.stl" />
+    <mesh name="right_ankle_roll_link_right_ankle_roll_link" file="meshes/meshes/right_ankle_roll_link.stl" />
+    <mesh name="right_ankle_pitch_link_collision_right_ankle_pitch_link" file="meshes/meshes/right_ankle_pitch_link.stl" />
+    <mesh name="right_ankle_pitch_link_right_ankle_pitch_link" file="meshes/meshes/right_ankle_pitch_link.stl" />
+    <mesh name="right_ankle_A_link_collision_right_ankle_A_link" content_type="model/stl" file="meshes/meshes/right_ankle_A_link.STL" />
+    <mesh name="right_ankle_A_link_right_ankle_A_link" file="meshes/meshes/right_ankle_A_link.STL" />
+    <mesh name="waist_yaw_link_waist_yaw_link" file="meshes/meshes/waist_yaw_link.stl" />
+    <mesh name="waist_roll_link_waist_roll_link" file="meshes/meshes/waist_roll_link.stl" />
+    <mesh name="torso_link_collision_torso_link" content_type="model/stl" file="meshes/meshes/torso_link.stl" />
+    <mesh name="torso_link_torso_link" file="meshes/meshes/torso_link.stl" />
+    <mesh name="head_pitch_link_head_pitch_link" file="meshes/meshes/head_pitch_link.stl" />
+    <mesh name="head_yaw_link_collision_head_yaw_link" content_type="model/stl" file="meshes/meshes/head_yaw_link.stl" />
+    <mesh name="head_yaw_link_head_yaw_link" file="meshes/meshes/head_yaw_link.stl" />
+    <mesh name="left_shoulder_pitch_link_collision_left_shoulder_pitch_link" file="meshes/meshes/left_shoulder_pitch_link.stl" />
+    <mesh name="left_shoulder_pitch_link_left_shoulder_pitch_link" file="meshes/meshes/left_shoulder_pitch_link.stl" />
+    <mesh name="left_shoulder_roll_link_collision_left_shoulder_roll_link" content_type="model/stl" file="meshes/meshes/left_shoulder_roll_link.stl" />
+    <mesh name="left_shoulder_roll_link_left_shoulder_roll_link" file="meshes/meshes/left_shoulder_roll_link.stl" />
+    <mesh name="left_shoulder_yaw_link_collision_left_shoulder_yaw_link" content_type="model/stl" file="meshes/meshes/left_shoulder_yaw_link.stl" />
+    <mesh name="left_shoulder_yaw_link_left_shoulder_yaw_link" file="meshes/meshes/left_shoulder_yaw_link.stl" />
+    <mesh name="left_elbow_link_collision_left_elbow_link" content_type="model/stl" file="meshes/meshes/left_elbow_link.stl" />
+    <mesh name="left_elbow_link_left_elbow_link" file="meshes/meshes/left_elbow_link.stl" />
+    <mesh name="left_wrist_roll_link_left_wrist_roll_link" file="meshes/meshes/left_wrist_roll_link.stl" />
+    <mesh name="left_wrist_pitch_link_left_wrist_pitch_link" file="meshes/meshes/left_wrist_pitch_link.stl" />
+    <mesh name="left_wrist_yaw_link_collision_left_wrist_yaw_link" content_type="model/stl" file="meshes/meshes/left_wrist_yaw_link.stl" />
+    <mesh name="left_wrist_yaw_link_left_wrist_yaw_link" file="meshes/meshes/left_wrist_yaw_link.stl" />
+    <mesh name="base_link00L_collision_base_link00L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/base_link00L.STL" />
+    <mesh name="base_link00L_base_link00L" file="meshes/dex5_1/Dex5-URDF-L/meshes/base_link00L.STL" />
+    <mesh name="Link_11L_collision_Link_11L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_11L.STL" />
+    <mesh name="Link_11L_Link_11L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_11L.STL" />
+    <mesh name="Link_12L_collision_Link_12L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_12L.STL" />
+    <mesh name="Link_12L_Link_12L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_12L.STL" />
+    <mesh name="Link_13L_collision_Link_13L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_13L.STL" />
+    <mesh name="Link_13L_Link_13L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_13L.STL" />
+    <mesh name="Link_14L_collision_Link_14L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_14L.STL" />
+    <mesh name="Link_14L_Link_14L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_14L.STL" />
+    <mesh name="Link_21L_collision_Link_21L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_21L.STL" />
+    <mesh name="Link_21L_Link_21L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_21L.STL" />
+    <mesh name="Link_22L_collision_Link_22L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_22L.STL" />
+    <mesh name="Link_22L_Link_22L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_22L.STL" />
+    <mesh name="Link_23L_collision_Link_23L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_23L.STL" />
+    <mesh name="Link_23L_Link_23L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_23L.STL" />
+    <mesh name="Link_24L_collision_Link_24L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_24L.STL" inertia="shell" />
+    <mesh name="Link_24L_Link_24L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_24L.STL" inertia="shell" />
+    <mesh name="Link_31L_collision_Link_31L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_31L.STL" />
+    <mesh name="Link_31L_Link_31L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_31L.STL" />
+    <mesh name="Link_32L_collision_Link_32L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_32L.STL" />
+    <mesh name="Link_32L_Link_32L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_32L.STL" />
+    <mesh name="Link_33L_collision_Link_33L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_33L.STL" />
+    <mesh name="Link_33L_Link_33L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_33L.STL" />
+    <mesh name="Link_34L_collision_Link_34L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_34L.STL" inertia="shell" />
+    <mesh name="Link_34L_Link_34L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_34L.STL" inertia="shell" />
+    <mesh name="Link_41L_collision_Link_41L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_41L.STL" />
+    <mesh name="Link_41L_Link_41L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_41L.STL" />
+    <mesh name="Link_42L_collision_Link_42L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_42L.STL" />
+    <mesh name="Link_42L_Link_42L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_42L.STL" />
+    <mesh name="Link_43L_collision_Link_43L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_43L.STL" />
+    <mesh name="Link_43L_Link_43L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_43L.STL" />
+    <mesh name="Link_44L_collision_Link_44L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_44L.STL" inertia="shell" />
+    <mesh name="Link_44L_Link_44L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_44L.STL" inertia="shell" />
+    <mesh name="Link_51L_collision_Link_51L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_51L.STL" />
+    <mesh name="Link_51L_Link_51L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_51L.STL" />
+    <mesh name="Link_52L_collision_Link_52L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_52L.STL" />
+    <mesh name="Link_52L_Link_52L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_52L.STL" />
+    <mesh name="Link_53L_collision_Link_53L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_53L.STL" />
+    <mesh name="Link_53L_Link_53L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_53L.STL" />
+    <mesh name="Link_54L_collision_Link_54L" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_54L.STL" inertia="shell" />
+    <mesh name="Link_54L_Link_54L" file="meshes/dex5_1/Dex5-URDF-L/meshes/Link_54L.STL" inertia="shell" />
+    <mesh name="right_shoulder_pitch_link_collision_right_shoulder_pitch_link" content_type="model/stl" file="meshes/meshes/right_shoulder_pitch_link.stl" />
+    <mesh name="right_shoulder_pitch_link_right_shoulder_pitch_link" file="meshes/meshes/right_shoulder_pitch_link.stl" />
+    <mesh name="right_shoulder_roll_link_collision_right_shoulder_roll_link" file="meshes/meshes/right_shoulder_roll_link.stl" />
+    <mesh name="right_shoulder_roll_link_right_shoulder_roll_link" file="meshes/meshes/right_shoulder_roll_link.stl" />
+    <mesh name="right_shoulder_yaw_link_collision_right_shoulder_yaw_link" content_type="model/stl" file="meshes/meshes/right_shoulder_yaw_link.stl" />
+    <mesh name="right_shoulder_yaw_link_right_shoulder_yaw_link" file="meshes/meshes/right_shoulder_yaw_link.stl" />
+    <mesh name="right_elbow_link_collision_right_elbow_link" content_type="model/stl" file="meshes/meshes/right_elbow_link.stl" />
+    <mesh name="right_elbow_link_right_elbow_link" file="meshes/meshes/right_elbow_link.stl" />
+    <mesh name="right_wrist_roll_link_right_wrist_roll_link" file="meshes/meshes/right_wrist_roll_link.stl" />
+    <mesh name="right_wrist_pitch_link_right_wrist_pitch_link" file="meshes/meshes/right_wrist_pitch_link.stl" />
+    <mesh name="right_wrist_yaw_link_collision_right_wrist_yaw_link" content_type="model/stl" file="meshes/meshes/right_wrist_yaw_link.stl" />
+    <mesh name="right_wrist_yaw_link_right_wrist_yaw_link" file="meshes/meshes/right_wrist_yaw_link.stl" />
+    <mesh name="base_link00_collision_base_link00" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/base_link00.STL" />
+    <mesh name="base_link00_base_link00" file="meshes/dex5_1/Dex5-URDF-R/meshes/base_link00.STL" />
+    <mesh name="Link_11R_collision_Link_11R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_11R.STL" />
+    <mesh name="Link_11R_Link_11R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_11R.STL" />
+    <mesh name="Link_12R_collision_Link_12R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_12R.STL" />
+    <mesh name="Link_12R_Link_12R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_12R.STL" />
+    <mesh name="Link_13R_collision_Link_13R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_13R.STL" />
+    <mesh name="Link_13R_Link_13R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_13R.STL" />
+    <mesh name="Link_14R_collision_Link_14R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_14R.STL" />
+    <mesh name="Link_14R_Link_14R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_14R.STL" />
+    <mesh name="Link_21R_collision_Link_21R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_21R.STL" />
+    <mesh name="Link_21R_Link_21R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_21R.STL" />
+    <mesh name="Link_22R_collision_Link_22R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_22R.STL" />
+    <mesh name="Link_22R_Link_22R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_22R.STL" />
+    <mesh name="Link_23R_collision_Link_23R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_23R.STL" />
+    <mesh name="Link_23R_Link_23R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_23R.STL" />
+    <mesh name="Link_24R_collision_Link_24R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_24R.STL" inertia="shell" />
+    <mesh name="Link_24R_Link_24R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_24R.STL" inertia="shell" />
+    <mesh name="Link_31R_collision_Link_31R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_31R.STL" />
+    <mesh name="Link_31R_Link_31R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_31R.STL" />
+    <mesh name="Link_32R_collision_Link_32R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_32R.STL" />
+    <mesh name="Link_32R_Link_32R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_32R.STL" />
+    <mesh name="Link_33R_collision_Link_33R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_33R.STL" />
+    <mesh name="Link_33R_Link_33R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_33R.STL" />
+    <mesh name="Link_34R_collision_Link_34R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_34R.STL" inertia="shell" />
+    <mesh name="Link_34R_Link_34R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_34R.STL" inertia="shell" />
+    <mesh name="Link_41R_collision_Link_41R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_41R.STL" />
+    <mesh name="Link_41R_Link_41R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_41R.STL" />
+    <mesh name="Link_42R_collision_Link_42R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_42R.STL" />
+    <mesh name="Link_42R_Link_42R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_42R.STL" />
+    <mesh name="Link_43R_collision_Link_43R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_43R.STL" />
+    <mesh name="Link_43R_Link_43R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_43R.STL" />
+    <mesh name="Link_44R_collision_Link_44R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_44R.STL" inertia="shell" />
+    <mesh name="Link_44R_Link_44R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_44R.STL" inertia="shell" />
+    <mesh name="Link_51R_collision_Link_51R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_51R.STL" />
+    <mesh name="Link_51R_Link_51R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_51R.STL" />
+    <mesh name="Link_52R_collision_Link_52R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_52R.STL" />
+    <mesh name="Link_52R_Link_52R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_52R.STL" />
+    <mesh name="Link_53R_collision_Link_53R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_53R.STL" />
+    <mesh name="Link_53R_Link_53R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_53R.STL" />
+    <mesh name="Link_54R_collision_Link_54R" content_type="model/stl" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_54R.STL" inertia="shell" />
+    <mesh name="Link_54R_Link_54R" file="meshes/dex5_1/Dex5-URDF-R/meshes/Link_54R.STL" inertia="shell" />
+    <mesh name="torso_constraint_R_link_Link_pitch_R_A3" file="meshes/meshes/Link-pitch-R-A3.STL" />
+    <mesh name="torso_constraint_L_link_Link_pitch_L_A3" file="meshes/meshes/Link-pitch-L-A3.STL" />
+  </asset>
+
+  <worldbody>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane" />
+    <light name="light_0_" pos="0 0 2" dir="0 0 -1" type="directional" />
+    <body name="pelvis" pos="0 0 1.0388">
+      <joint name="floating_base" type="free" />
+      <geom name="pelvis_collision" type="mesh" contype="0" group="3" mesh="pelvis_collision_pelvis" />
+      <geom name="pelvis_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="pelvis_pelvis" />
+      <body name="left_hip_pitch_link" pos="0 0.08038 -0.046407" quat="0.965929 -0.258808 0 0">
+        <inertial pos="0.00294368 0.061102 -0.017351" mass="2.8737" diaginertia="0.00536755 0.00387519 0.00403077" />
+        <joint name="left_hip_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.4526 2.77542" />
+        <geom name="left_hip_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="left_hip_pitch_link_left_hip_pitch_link" />
+        <body name="left_hip_roll_link" pos="0.041774 0.0635 -0.019" quat="0.965929 0.258808 0 0">
+          <inertial pos="-0.0175789 -0.00607425 -0.041315" mass="0.785079" diaginertia="0.00157952 0.00203649 0.00228152" />
+          <joint name="left_hip_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.467441 2.16886" />
+          <geom name="left_hip_roll_link_collision" size="0.05" pos="-0.02 0 0" contype="0" group="3" />
+          <geom name="left_hip_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_hip_roll_link_left_hip_roll_link" />
+          <body name="left_hip_yaw_link" pos="-0.028187 -0.0095 -0.0737">
+            <inertial pos="0.00069408 -0.0108659 -0.113015" mass="7.0875" diaginertia="0.05058 0.051105 0.013319" />
+            <joint name="left_hip_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.827 2.827" />
+            <geom name="left_hip_yaw_link_collision" type="mesh" contype="0" group="3" mesh="left_hip_yaw_link_collision_left_hip_yaw_link" />
+            <geom name="left_hip_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="transparent" mesh="left_hip_yaw_link_left_hip_yaw_link" />
+            <body name="left_knee_link" pos="-0.010308 0.022549 -0.31959">
+              <inertial pos="0.00461331 -0.022549 -0.167155" mass="4.3534" diaginertia="0.0510851 0.0512384 0.00334361" />
+              <joint name="left_knee_joint" pos="0 0 0" axis="0 1 0" range="-0.08725 2.53025" />
+              <geom name="left_knee_link_collision" size="0.025 0.175" pos="0.01 -0.022549 -0.25" type="cylinder" contype="0" group="3" />
+              <geom name="left_knee_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="transparent" mesh="left_knee_link_left_knee_link" />
+              <body name="left_ankle_roll_link" pos="0.032719 -0.023002 -0.49662">
+                <inertial pos="-0.0174063 6.424e-05 -0.0002146" mass="0.123182" diaginertia="3.432e-05 1.45e-05 4.005e-05" />
+                <joint name="left_ankle_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.349066 0.296706" />
+                <geom name="left_ankle_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_ankle_roll_link_left_ankle_roll_link" />
+                <body name="left_ankle_pitch_link" pos="-0.014516 -0.0373 0">
+                  <inertial pos="0.032059 0.0370053 -0.0288282" mass="0.894967" diaginertia="0.00060825 0.00410964 0.0043749" />
+                  <joint name="left_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-1.13446 0.610865" />
+                  <geom name="left_ankle_pitch_link_collision" type="mesh" contype="0" group="3" mesh="left_ankle_pitch_link_collision_left_ankle_pitch_link" />
+                  <geom name="left_ankle_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="left_ankle_pitch_link_left_ankle_pitch_link" />
+                  <body name="left_ankle_connect_rhs" pos="-0.04003 0.0373 0.0073">
+                    <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                    <geom name="left_ankle_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+                  </body>
+                </body>
+              </body>
+              <body name="left_ankle_A_link" pos="0.00098998 0.02225 -0.12689">
+                <inertial pos="0.01287 -0.041511 0.0019093" mass="0.0636149" diaginertia="1.30408e-05 3.1226e-05 2.29681e-05" />
+                <joint name="left_ankle_A_joint" pos="0 0 0" axis="0 1 0" range="-1 2" />
+                <geom name="left_ankle_A_link_collision" type="mesh" contype="0" group="3" mesh="left_ankle_A_link_collision_left_ankle_A_link" />
+                <geom name="left_ankle_A_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_ankle_A_link_left_ankle_A_link" />
+                <body name="left_ankle_connect_lhs" pos="0.036796 -0.045252 0.0038791">
+                  <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                  <geom name="left_ankle_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+                </body>
+              </body>
+              <body name="left_knee_connect_rhs" pos="0.014618 0 0.031799">
+                <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                <geom name="left_knee_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+              </body>
+            </body>
+            <body name="left_knee_motor_link" pos="0.002489 0.022549 -0.147841">
+              <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+              <joint name="left_knee_motor_joint" pos="0 0 0" axis="0 1 0" range="-0.2 2.9" />
+              <body name="left_knee_connect_lhs" pos="0.014518 0 0.031838">
+                <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                <geom name="left_knee_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_hip_pitch_link" pos="0 -0.08038 -0.046407" quat="0.965929 0.258808 0 0">
+        <inertial pos="0.00294368 -0.061102 -0.017351" mass="2.8737" diaginertia="0.00536755 0.00387519 0.00403077" />
+        <joint name="right_hip_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.4526 2.77542" />
+        <geom name="right_hip_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="right_hip_pitch_link_right_hip_pitch_link" />
+        <body name="right_hip_roll_link" pos="0.041774 -0.0635 -0.019" quat="0.965929 -0.258808 0 0">
+          <inertial pos="-0.0175789 0.00607425 -0.041315" mass="0.75122" diaginertia="0.00157952 0.00203649 0.00228152" />
+          <joint name="right_hip_roll_joint" pos="0 0 0" axis="1 0 0" range="-2.16886 0.467441" />
+          <geom name="right_hip_roll_link_collision" size="0.05" pos="-0.038 0 0" contype="0" group="3" />
+          <geom name="right_hip_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_hip_roll_link_right_hip_roll_link" />
+          <body name="right_hip_yaw_link" pos="-0.028187 0.0095 -0.0737">
+            <inertial pos="0.00069408 0.0108659 -0.113015" mass="7.0875" diaginertia="0.05058 0.051105 0.013319" />
+            <joint name="right_hip_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.827 2.827" />
+            <geom name="right_hip_yaw_link_collision" type="mesh" contype="0" group="3" mesh="right_hip_yaw_link_collision_right_hip_yaw_link" />
+            <geom name="right_hip_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="transparent" mesh="right_hip_yaw_link_right_hip_yaw_link" />
+            <body name="right_knee_link" pos="-0.010308 -0.022549 -0.31959">
+              <inertial pos="0.00461331 0.022549 -0.167155" mass="4.3534" diaginertia="0.0510851 0.0512384 0.00334361" />
+              <joint name="right_knee_joint" pos="0 0 0" axis="0 1 0" range="-0.08725 2.53025" />
+              <geom name="right_knee_link_collision" size="0.025 0.175" pos="0.01 0.022549 -0.25" type="cylinder" contype="0" group="3" />
+              <geom name="right_knee_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="transparent" mesh="right_knee_link_right_knee_link" />
+              <body name="right_ankle_roll_link" pos="0.032719 0.023002 -0.49662">
+                <inertial pos="-0.0174063 -6.424e-05 -0.0002146" mass="0.123182" diaginertia="3.432e-05 1.45e-05 4.005e-05" />
+                <joint name="right_ankle_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.296706 0.349066" />
+                <geom name="right_ankle_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_ankle_roll_link_right_ankle_roll_link" />
+                <body name="right_ankle_pitch_link" pos="-0.014516 0.0373 0">
+                  <inertial pos="0.032059 -0.0370053 -0.0288282" mass="0.894967" diaginertia="0.00060825 0.00410964 0.0043749" />
+                  <joint name="right_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-1.13446 0.610865" />
+                  <geom name="right_ankle_pitch_link_collision" type="mesh" contype="0" group="3" mesh="right_ankle_pitch_link_collision_right_ankle_pitch_link" />
+                  <geom name="right_ankle_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="right_ankle_pitch_link_right_ankle_pitch_link" />
+                  <body name="right_ankle_connect_lhs" pos="-0.04003 -0.0373 0.0073">
+                    <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                    <geom name="right_ankle_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+                  </body>
+                </body>
+              </body>
+              <body name="right_ankle_A_link" pos="0.00098998 -0.02225 -0.12689">
+                <inertial pos="0.01287 0.041511 0.0019093" mass="0.0636149" diaginertia="1.30408e-05 3.1226e-05 2.29681e-05" />
+                <joint name="right_ankle_A_joint" pos="0 0 0" axis="0 1 0" range="-1 2" />
+                <geom name="right_ankle_A_link_collision" type="mesh" contype="0" group="3" mesh="right_ankle_A_link_collision_right_ankle_A_link" />
+                <geom name="right_ankle_A_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_ankle_A_link_right_ankle_A_link" />
+                <body name="right_ankle_connect_rhs" pos="0.036796 0.045252 0.0038791">
+                  <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                  <geom name="right_ankle_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+                </body>
+              </body>
+              <body name="right_knee_connect_lhs" pos="0.014618 0 0.031799">
+                <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                <geom name="right_knee_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+              </body>
+            </body>
+            <body name="right_knee_motor_link" pos="0.002489 -0.022549 -0.147841">
+              <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+              <joint name="right_knee_motor_joint" pos="0 0 0" axis="0 1 0" range="-0.2 2.9" />
+              <body name="right_knee_connect_rhs" pos="0.014518 0 0.031838">
+                <inertial pos="0 0 0" mass="0.001" diaginertia="1e-07 1e-07 1e-07" />
+                <geom name="right_knee_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="waist_yaw_link" pos="0 0 0.090537">
+        <inertial pos="0.00648295 1.018e-05 0.0176063" mass="0.312936" diaginertia="0.00012048 0.00028436 0.00033861" />
+        <joint name="waist_yaw_joint" pos="0 0 0" axis="0 0 1" range="-1.7453 1.7453" />
+        <geom name="waist_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="waist_yaw_link_waist_yaw_link" />
+        <body name="waist_roll_link" pos="0 0 0.0325">
+          <inertial pos="0 0.00061119 0" mass="0.138419" diaginertia="1.668e-05 1.509e-05 2.304e-05" />
+          <joint name="waist_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.5236 0.5236" />
+          <geom name="waist_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="waist_roll_link_waist_roll_link" />
+          <body name="torso_link">
+            <inertial pos="0.00740421 0.00628045 0.215575" mass="18.532" diaginertia="0.287243 0.262112 0.0941983" />
+            <joint name="waist_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.43633 0.5236" />
+            <geom name="torso_link_collision" type="mesh" contype="0" group="3" mesh="torso_link_collision_torso_link" />
+            <geom name="torso_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="transparent" mesh="torso_link_torso_link" />
+            <body name="head_pitch_link" pos="-0.0001147 -0.0189 0.4218">
+              <inertial pos="0.000126 0.018817 0.052939" mass="1.82" diaginertia="0.00538686 0.00532441 0.00140994" />
+              <joint name="head_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.5236 0.83775" />
+              <geom name="head_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="head_pitch_link_head_pitch_link" />
+              <body name="head_yaw_link" pos="0 0.0189 0.1335">
+                <inertial pos="0.023654 -0.000734 0.042315" mass="1.3" diaginertia="0.00436741 0.00535267 0.00413693" />
+                <joint name="head_yaw_joint" pos="0 0 0" axis="0 0 1" range="-1.7453 1.7453" />
+                <geom name="head_yaw_link_collision" type="mesh" contype="0" group="3" mesh="head_yaw_link_collision_head_yaw_link" />
+                <geom name="head_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="head_yaw_link_head_yaw_link" />
+                <body name="camera" pos="0.08667 0.03 0.0099" />
+              </body>
+            </body>
+            <body name="imu_in_torso" pos="-0.06382 -0.06538 0.29588" />
+            <body name="left_shoulder_pitch_link" pos="0.0030848 0.11 0.36008" quat="0.990955 0.134194 0 0">
+              <inertial pos="-0.0027817 0.050393 -0.023914" mass="1.1927" diaginertia="0.0017479 0.0014061 0.0010767" />
+              <joint name="left_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.618 1.833" />
+              <geom name="left_shoulder_pitch_link_collision" type="mesh" contype="0" group="3" mesh="left_shoulder_pitch_link_collision_left_shoulder_pitch_link" />
+              <geom name="left_shoulder_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_shoulder_pitch_link_left_shoulder_pitch_link" />
+              <body name="left_shoulder_roll_link" pos="-0.0032074 0.059938 -0.039865" quat="0.990955 -0.134194 0 0">
+                <inertial pos="-0.00126759 0.00399799 -0.0665267" mass="1.10983" diaginertia="0.00176503 0.00193755 0.00106446" />
+                <joint name="left_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.517 2.494" />
+                <geom name="left_shoulder_roll_link_collision" type="mesh" contype="0" group="3" mesh="left_shoulder_roll_link_collision_left_shoulder_roll_link" />
+                <geom name="left_shoulder_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_shoulder_roll_link_left_shoulder_roll_link" />
+                <body name="left_shoulder_yaw_link" pos="-0.0025601 0.0036752 -0.10421">
+                  <inertial pos="0.00265957 0.0123454 -0.059622" mass="0.352739" diaginertia="0.00084582 0.00084388 0.00034964" />
+                  <joint name="left_shoulder_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.618 2.618" />
+                  <geom name="left_shoulder_yaw_link_collision" type="mesh" contype="0" group="3" mesh="left_shoulder_yaw_link_collision_left_shoulder_yaw_link" />
+                  <geom name="left_shoulder_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_shoulder_yaw_link_left_shoulder_yaw_link" />
+                  <body name="left_elbow_link" pos="0.016655 0.02211 -0.12792">
+                    <inertial pos="0.0506767 -0.0216173 -0.00672238" mass="1.70612" diaginertia="0.00120435 0.00521721 0.00513912" />
+                    <joint name="left_elbow_joint" pos="0 0 0" axis="0 1 0" range="-0.986 3.071" />
+                    <geom name="left_elbow_link_collision" type="mesh" contype="0" group="3" mesh="left_elbow_link_collision_left_elbow_link" />
+                    <geom name="left_elbow_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_elbow_link_left_elbow_link" />
+                    <body name="left_wrist_roll_link" pos="0.13119 -0.021497 -0.013769">
+                      <inertial pos="0.035915 -0.00154506 0.00012879" mass="0.77426" diaginertia="0.00065434 0.00063941 0.00071548" />
+                      <joint name="left_wrist_roll_joint" pos="0 0 0" axis="1 0 0" range="-2.618 2.618" />
+                      <geom name="left_wrist_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_wrist_roll_link_left_wrist_roll_link" />
+                      <body name="left_wrist_pitch_link" pos="0.037994 0.031144 0.00045104">
+                        <inertial pos="0.0651093 -0.0317607 0.00235463" mass="0.615258" diaginertia="0.00040102 0.00041766 0.000419" />
+                        <joint name="left_wrist_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.576 0.576" />
+                        <geom name="left_wrist_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="left_wrist_pitch_link_left_wrist_pitch_link" />
+                        <body name="left_wrist_yaw_link" pos="0.069283 -0.031045 -0.0006247">
+                          <inertial pos="0.0274455 -8.76e-06 0.00236406" mass="0.197225" diaginertia="0.00021241 0.0002574 0.00016801" />
+                          <joint name="left_wrist_yaw_joint" pos="0 0 0" axis="0 0 1" range="-1.22 1.22" />
+                          <geom name="left_wrist_yaw_link_collision" type="mesh" contype="0" group="3" mesh="left_wrist_yaw_link_collision_left_wrist_yaw_link" />
+                          <geom name="left_wrist_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="left_wrist_yaw_link_left_wrist_yaw_link" />
+                          <body name="base_link00L" pos="0.0958421 -0.0139602 0.0237356" quat="0.5 -0.5 -0.5 -0.5">
+                            <inertial pos="-0.0227591 0.027982 0.0119348" mass="0.732177" diaginertia="0.000473938 0.000552986 0.000849304" />
+                            <geom name="base_link00L_collision" type="mesh" contype="0" group="3" mesh="base_link00L_collision_base_link00L" />
+                            <geom name="base_link00L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="base_link00L_base_link00L" />
+                            <body name="Link_11L" pos="0 0 -0.01435">
+                              <inertial pos="-0.008418 0.000123 -0.003247" mass="0.02363" diaginertia="2.64105e-06 3.60713e-06 3.86078e-06" />
+                              <joint name="Yaw_11L" pos="0 0 0" axis="0 0 1" range="-0.5867 0.6803" />
+                              <geom name="Link_11L_collision" type="mesh" contype="0" group="3" mesh="Link_11L_collision_Link_11L" />
+                              <geom name="Link_11L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_11L_Link_11L" />
+                              <body name="Link_12L" pos="-1.06041e-05 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.014668 1.3e-05 -0.004099" mass="0.015809" diaginertia="3.06648e-06 4.0497e-06 3.62708e-06" />
+                                <joint name="Roll_12L" pos="0 0 0" axis="0 0 1" range="-1.8151 0" />
+                                <geom name="Link_12L_collision" type="mesh" contype="0" group="3" mesh="Link_12L_collision_Link_12L" />
+                                <geom name="Link_12L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_12L_Link_12L" />
+                                <body name="Link_13L" pos="0.0335 0 -0.006" quat="0.707107 -0.707107 0 0">
+                                  <inertial pos="0.018557 -0.006933 0.000159" mass="0.06674" diaginertia="9.10557e-06 2.29254e-05 2.3879e-05" />
+                                  <joint name="Pitch_13L" pos="0 0 0" axis="0 0 1" range="0 1.7652" />
+                                  <geom name="Link_13L_collision" type="mesh" contype="0" group="3" mesh="Link_13L_collision_Link_13L" />
+                                  <geom name="Link_13L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_13L_Link_13L" />
+                                  <body name="Link_14L" pos="0.0366088 -0.00536598 0">
+                                    <inertial pos="0.028085 0.003322 0.000472" mass="0.020073" diaginertia="1.93782e-06 6.08318e-06 5.61484e-06" />
+                                    <joint name="Pitch_14L" pos="0 0 0" axis="0 0 1" range="0 1.6406" />
+                                    <geom name="Link_14L_collision" type="mesh" contype="0" group="3" mesh="Link_14L_collision_Link_14L" />
+                                    <geom name="Link_14L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_14L_Link_14L" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_21L" pos="0.01 0.0731434 0.00347022" quat="0 0.707107 0.707107 0">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_21L" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_21L_collision" type="mesh" contype="0" group="3" mesh="Link_21L_collision_Link_21L" />
+                              <geom name="Link_21L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_21L_Link_21L" />
+                              <body name="Link_22L" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_22L" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_22L_collision" type="mesh" contype="0" group="3" mesh="Link_22L_collision_Link_22L" />
+                                <geom name="Link_22L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_22L_Link_22L" />
+                                <body name="Link_23L" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_23L" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_23L_collision" type="mesh" contype="0" group="3" mesh="Link_23L_collision_Link_23L" />
+                                  <geom name="Link_23L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_23L_Link_23L" />
+                                  <body name="Link_24L" pos="0.020985 0.0008043 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_24L" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_24L_collision" type="mesh" contype="0" group="3" mesh="Link_24L_collision_Link_24L" />
+                                    <geom name="Link_24L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_24L_Link_24L" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_31L" pos="-0.012 0.077143 0.0034702" quat="0 0.707107 0.707107 0">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_31L" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_31L_collision" type="mesh" contype="0" group="3" mesh="Link_31L_collision_Link_31L" />
+                              <geom name="Link_31L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_31L_Link_31L" />
+                              <body name="Link_32L" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_32L" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_32L_collision" type="mesh" contype="0" group="3" mesh="Link_32L_collision_Link_32L" />
+                                <geom name="Link_32L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_32L_Link_32L" />
+                                <body name="Link_33L" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_33L" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_33L_collision" type="mesh" contype="0" group="3" mesh="Link_33L_collision_Link_33L" />
+                                  <geom name="Link_33L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_33L_Link_33L" />
+                                  <body name="Link_34L" pos="0.020985 0.0008043 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_34L" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_34L_collision" type="mesh" contype="0" group="3" mesh="Link_34L_collision_Link_34L" />
+                                    <geom name="Link_34L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_34L_Link_34L" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_41L" pos="-0.034 0.073143 0.0034702" quat="0 0.707107 0.707107 0">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Link_41L" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_41L_collision" type="mesh" contype="0" group="3" mesh="Link_41L_collision_Link_41L" />
+                              <geom name="Link_41L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_41L_Link_41L" />
+                              <body name="Link_42L" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_42L" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_42L_collision" type="mesh" contype="0" group="3" mesh="Link_42L_collision_Link_42L" />
+                                <geom name="Link_42L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_42L_Link_42L" />
+                                <body name="Link_43L" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_43L" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_43L_collision" type="mesh" contype="0" group="3" mesh="Link_43L_collision_Link_43L" />
+                                  <geom name="Link_43L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_43L_Link_43L" />
+                                  <body name="Link_44L" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_44L" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_44L_collision" type="mesh" contype="0" group="3" mesh="Link_44L_collision_Link_44L" />
+                                    <geom name="Link_44L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_44L_Link_44L" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_51L" pos="-0.056 0.0691434 0.00347022" quat="0 0.707107 0.707107 0">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_51L" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_51L_collision" type="mesh" contype="0" group="3" mesh="Link_51L_collision_Link_51L" />
+                              <geom name="Link_51L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_51L_Link_51L" />
+                              <body name="Link_52L" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_52L" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_52L_collision" type="mesh" contype="0" group="3" mesh="Link_52L_collision_Link_52L" />
+                                <geom name="Link_52L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_52L_Link_52L" />
+                                <body name="Link_53L" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_53L" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_53L_collision" type="mesh" contype="0" group="3" mesh="Link_53L_collision_Link_53L" />
+                                  <geom name="Link_53L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_53L_Link_53L" />
+                                  <body name="Link_54L" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_54L" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_54L_collision" type="mesh" contype="0" group="3" mesh="Link_54L_collision_Link_54L" />
+                                    <geom name="Link_54L_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_54L_Link_54L" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="right_shoulder_pitch_link" pos="0.0030848 -0.11 0.36008" quat="0.990955 -0.134194 0 0">
+              <inertial pos="-0.0027814 -0.050393 -0.023914" mass="1.1927" diaginertia="0.0017479 0.0014061 0.0010767" />
+              <joint name="right_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.618 1.833" />
+              <geom name="right_shoulder_pitch_link_collision" type="mesh" contype="0" group="3" mesh="right_shoulder_pitch_link_collision_right_shoulder_pitch_link" />
+              <geom name="right_shoulder_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_shoulder_pitch_link_right_shoulder_pitch_link" />
+              <body name="right_shoulder_roll_link" pos="-0.0032074 -0.059938 -0.039865" quat="0.990955 0.134194 0 0">
+                <inertial pos="-0.00126782 -0.0039981 -0.0665261" mass="1.10982" diaginertia="0.0017651 0.00193757 0.00106446" />
+                <joint name="right_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-2.494 0.517" />
+                <geom name="right_shoulder_roll_link_collision" type="mesh" contype="0" group="3" mesh="right_shoulder_roll_link_collision_right_shoulder_roll_link" />
+                <geom name="right_shoulder_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_shoulder_roll_link_right_shoulder_roll_link" />
+                <body name="right_shoulder_yaw_link" pos="-0.0025601 -0.0036752 -0.10421">
+                  <inertial pos="0.00266059 -0.0123451 -0.0596234" mass="0.352742" diaginertia="0.0008458 0.00084389 0.00034963" />
+                  <joint name="right_shoulder_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.618 2.618" />
+                  <geom name="right_shoulder_yaw_link_collision" type="mesh" contype="0" group="3" mesh="right_shoulder_yaw_link_collision_right_shoulder_yaw_link" />
+                  <geom name="right_shoulder_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_shoulder_yaw_link_right_shoulder_yaw_link" />
+                  <body name="right_elbow_link" pos="0.016655 -0.02211 -0.12792">
+                    <inertial pos="0.0506784 0.0216171 -0.00672338" mass="1.70617" diaginertia="0.00120445 0.00521744 0.00513933" />
+                    <joint name="right_elbow_joint" pos="0 0 0" axis="0 1 0" range="-0.986 3.071" />
+                    <geom name="right_elbow_link_collision" type="mesh" contype="0" group="3" mesh="right_elbow_link_collision_right_elbow_link" />
+                    <geom name="right_elbow_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_elbow_link_right_elbow_link" />
+                    <body name="right_wrist_roll_link" pos="0.13119 0.021497 -0.013769">
+                      <inertial pos="0.0359137 0.00155865 0.00014187" mass="0.774265" diaginertia="0.00065477 0.00063944 0.00071586" />
+                      <joint name="right_wrist_roll_joint" pos="0 0 0" axis="1 0 0" range="-2.618 2.618" />
+                      <geom name="right_wrist_roll_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_wrist_roll_link_right_wrist_roll_link" />
+                      <body name="right_wrist_pitch_link" pos="0.037994 -0.031144 0.00045104">
+                        <inertial pos="0.0651131 0.0317523 0.00231986" mass="0.615837" diaginertia="0.00040172 0.0004185 0.00041927" />
+                        <joint name="right_wrist_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.576 0.576" />
+                        <geom name="right_wrist_pitch_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="right_wrist_pitch_link_right_wrist_pitch_link" />
+                        <body name="right_wrist_yaw_link" pos="0.069283 0.031045 -0.0006247">
+                          <inertial pos="0.0274455 -8.76e-06 0.00236406" mass="0.197225" diaginertia="0.00021241 0.00025742 0.00016802" />
+                          <joint name="right_wrist_yaw_joint" pos="0 0 0" axis="0 0 1" range="-1.22 1.22" />
+                          <geom name="right_wrist_yaw_link_collision" type="mesh" contype="0" group="3" mesh="right_wrist_yaw_link_collision_right_wrist_yaw_link" />
+                          <geom name="right_wrist_yaw_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="dark" mesh="right_wrist_yaw_link_right_wrist_yaw_link" />
+                          <body name="base_link00" pos="0.0913814 0.0152102 0.0227263" quat="0.5 -0.5 -0.5 -0.5">
+                            <inertial pos="-0.023027 0.027982 -0.017178" mass="0.685702" diaginertia="0.000778969 0.000611018 0.00106148" />
+                            <geom name="base_link00_collision" type="mesh" contype="0" group="3" mesh="base_link00_collision_base_link00" />
+                            <geom name="base_link00_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="base_link00_base_link00" />
+                            <body name="Link_11R" pos="0 0 0.01435">
+                              <inertial pos="-0.008418 0.000123 -0.003247" mass="0.02363" diaginertia="2.64105e-06 3.60713e-06 3.86078e-06" />
+                              <joint name="Yaw_11R" pos="0 0 0" axis="0 0 1" range="-0.5867 0.6803" />
+                              <geom name="Link_11R_collision" type="mesh" contype="0" group="3" mesh="Link_11R_collision_Link_11R" />
+                              <geom name="Link_11R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_11R_Link_11R" />
+                              <body name="Link_12R" pos="-1.06041e-05 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.014668 1.3e-05 -0.004099" mass="0.015809" diaginertia="3.06648e-06 4.0497e-06 3.62708e-06" />
+                                <joint name="Roll_12R" pos="0 0 0" axis="0 0 1" range="0 1.8151" />
+                                <geom name="Link_12R_collision" type="mesh" contype="0" group="3" mesh="Link_12R_collision_Link_12R" />
+                                <geom name="Link_12R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_12R_Link_12R" />
+                                <body name="Link_13R" pos="0.0335 0 -0.006" quat="0.707107 -0.707107 0 0">
+                                  <inertial pos="0.018557 -0.006933 0.000159" mass="0.06674" diaginertia="9.10557e-06 2.29254e-05 2.3879e-05" />
+                                  <joint name="Pitch_13R" pos="0 0 0" axis="0 0 1" range="0 1.76523" />
+                                  <geom name="Link_13R_collision" type="mesh" contype="0" group="3" mesh="Link_13R_collision_Link_13R" />
+                                  <geom name="Link_13R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_13R_Link_13R" />
+                                  <body name="Link_14R" pos="0.036609 -0.0053654 0">
+                                    <inertial pos="0.028085 0.003322 0.000472" mass="0.020073" diaginertia="1.93782e-06 6.08318e-06 5.61484e-06" />
+                                    <joint name="Pitch_14R" pos="0 0 0" axis="0 0 1" range="0 1.6406" />
+                                    <geom name="Link_14R_collision" type="mesh" contype="0" group="3" mesh="Link_14R_collision_Link_14R" />
+                                    <geom name="Link_14R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_14R_Link_14R" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_21R" pos="0.01 0.073143 -0.0034702" quat="0.707107 0 0 0.707107">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_21R" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_21R_collision" type="mesh" contype="0" group="3" mesh="Link_21R_collision_Link_21R" />
+                              <geom name="Link_21R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_21R_Link_21R" />
+                              <body name="Link_22R" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_22R" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_22R_collision" type="mesh" contype="0" group="3" mesh="Link_22R_collision_Link_22R" />
+                                <geom name="Link_22R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_22R_Link_22R" />
+                                <body name="Link_23R" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_23R" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_23R_collision" type="mesh" contype="0" group="3" mesh="Link_23R_collision_Link_23R" />
+                                  <geom name="Link_23R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_23R_Link_23R" />
+                                  <body name="Link_24R" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_24R" pos="0 0 0" axis="0 0 1" range="0 1.39626" />
+                                    <geom name="Link_24R_collision" type="mesh" contype="0" group="3" mesh="Link_24R_collision_Link_24R" />
+                                    <geom name="Link_24R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_24R_Link_24R" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_31R" pos="-0.012 0.077143 -0.0034702" quat="0.707107 0 0 0.707107">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_31R" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_31R_collision" type="mesh" contype="0" group="3" mesh="Link_31R_collision_Link_31R" />
+                              <geom name="Link_31R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_31R_Link_31R" />
+                              <body name="Link_32R" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_32R" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_32R_collision" type="mesh" contype="0" group="3" mesh="Link_32R_collision_Link_32R" />
+                                <geom name="Link_32R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_32R_Link_32R" />
+                                <body name="Link_33R" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_33R" pos="0 0 0" axis="0 0 1" range="0 1.68424" />
+                                  <geom name="Link_33R_collision" type="mesh" contype="0" group="3" mesh="Link_33R_collision_Link_33R" />
+                                  <geom name="Link_33R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_33R_Link_33R" />
+                                  <body name="Link_34R" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_34R" pos="0 0 0" axis="0 0 1" range="0 1.39626" />
+                                    <geom name="Link_34R_collision" type="mesh" contype="0" group="3" mesh="Link_34R_collision_Link_34R" />
+                                    <geom name="Link_34R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_34R_Link_34R" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_41R" pos="-0.034 0.073143 -0.0034702" quat="0.707107 0 0 0.707107">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_41R" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_41R_collision" type="mesh" contype="0" group="3" mesh="Link_41R_collision_Link_41R" />
+                              <geom name="Link_41R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_41R_Link_41R" />
+                              <body name="Link_42R" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_42R" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_42R_collision" type="mesh" contype="0" group="3" mesh="Link_42R_collision_Link_42R" />
+                                <geom name="Link_42R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_42R_Link_42R" />
+                                <body name="Link_43R" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_43R" pos="0 0 0" axis="0 0 1" range="0 1.6842" />
+                                  <geom name="Link_43R_collision" type="mesh" contype="0" group="3" mesh="Link_43R_collision_Link_43R" />
+                                  <geom name="Link_43R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_43R_Link_43R" />
+                                  <body name="Link_44R" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_44R" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_44R_collision" type="mesh" contype="0" group="3" mesh="Link_44R_collision_Link_44R" />
+                                    <geom name="Link_44R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_44R_Link_44R" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                            <body name="Link_51R" pos="-0.056 0.0691434 -0.00347022" quat="0.707107 0 0 0.707107">
+                              <inertial pos="0.007826 -5e-06 -0.004125" mass="0.004497" diaginertia="8.9889e-08 1.37514e-07 9.6125e-08" />
+                              <joint name="Roll_51R" pos="0 0 0" axis="0 0 1" range="-0.38397 0.38397" />
+                              <geom name="Link_51R_collision" type="mesh" contype="0" group="3" mesh="Link_51R_collision_Link_51R" />
+                              <geom name="Link_51R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_51R_Link_51R" />
+                              <body name="Link_52R" pos="0.0042 0 0" quat="0.707107 0.707107 0 0">
+                                <inertial pos="0.021242 -0.005936 5.9e-05" mass="0.017982" diaginertia="1.20679e-06 4.08111e-06 4.37012e-06" />
+                                <joint name="Pitch_52R" pos="0 0 0" axis="0 0 1" range="0 1.5708" />
+                                <geom name="Link_52R_collision" type="mesh" contype="0" group="3" mesh="Link_52R_collision_Link_52R" />
+                                <geom name="Link_52R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_52R_Link_52R" />
+                                <body name="Link_53R" pos="0.04 0 0">
+                                  <inertial pos="0.011393 -0.005777 1e-06" mass="0.012776" diaginertia="6.38115e-07 6.31505e-07 8.2943e-07" />
+                                  <joint name="Pitch_53R" pos="0 0 0" axis="0 0 1" range="0 1.6842" />
+                                  <geom name="Link_53R_collision" type="mesh" contype="0" group="3" mesh="Link_53R_collision_Link_53R" />
+                                  <geom name="Link_53R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_53R_Link_53R" />
+                                  <body name="Link_54R" pos="0.0209846 0.000804304 0">
+                                    <inertial pos="0.009354 -0.004824 7.2e-05" mass="0.00639891" diaginertia="4.9531e-07 1.46677e-06 1.44823e-06" />
+                                    <joint name="Pitch_54R" pos="0 0 0" axis="0 0 1" range="0 1.3963" />
+                                    <geom name="Link_54R_collision" type="mesh" contype="0" group="3" mesh="Link_54R_collision_Link_54R" />
+                                    <geom name="Link_54R_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="Link_54R_Link_54R" />
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="torso_constraint_R_link" pos="0.019493 -0.04025 0.053396" quat="0.999944 0.00940042 -0.00480021 0">
+              <inertial pos="0.0159251 -0.00123748 0.000222873" mass="0.0456048" diaginertia="1.77402e-05 1.25375e-05 1.48386e-05" />
+              <joint name="torso_constraint_R_joint" pos="0 0 0" axis="1 0 0" range="-0.64577 0.87267" />
+              <geom name="torso_constraint_R_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="torso_constraint_R_link_Link_pitch_R_A3" />
+              <body name="torso_connect_rhs" pos="0.0168 0.0254492 -0.00160815">
+                <inertial pos="0 0 0" mass="0.00131015" diaginertia="4.72091e-08 3.40012e-08 3.40033e-08" />
+                <geom name="torso_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+              </body>
+            </body>
+            <body name="torso_constraint_L_link" pos="0.019493 0.04025 0.053396" quat="0.999944 0.00940042 -0.00480021 0">
+              <inertial pos="0.0158131 0.00125447 0.000119763" mass="0.0460877" diaginertia="1.77874e-05 1.25915e-05 1.496e-05" />
+              <joint name="torso_constraint_L_joint" pos="0 0 0" axis="1 0 0" range="-0.64577 0.87267" />
+              <geom name="torso_constraint_L_link_visual" type="mesh" contype="0" conaffinity="0" group="2" material="white" mesh="torso_constraint_L_link_Link_pitch_L_A3" />
+              <body name="torso_connect_lhs" pos="0.0168 -0.0254993 0.000182946">
+                <inertial pos="0 0 0" mass="0.00131015" diaginertia="4.72091e-08 3.4004e-08 3.40004e-08" />
+                <geom name="torso_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="waist_connect_rhs" pos="0.0364243 -0.0237442 0.0209892">
+          <inertial pos="0 0 0" mass="0.00131015" diaginertia="4.72084e-08 3.40005e-08 3.40046e-08" />
+          <geom name="waist_connect_rhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="blue" />
+        </body>
+        <body name="waist_connect_lhs" pos="0.0360864 0.0242546 0.0209893" quat="0.999994 0 9.99994e-05 0.00349998">
+          <inertial pos="0 0 0" mass="0.00131015" diaginertia="4.72091e-08 3.40007e-08 3.40038e-08" />
+          <geom name="waist_connect_lhs_visual" size="0.005" contype="0" conaffinity="0" group="2" material="green" />
+        </body>
+      </body>
+      <body name="imu_in_pelvis" pos="-0.055 0 -0.0589" />
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="left_hip_pitch_joint" joint="left_hip_pitch_joint" />
+    <general name="left_hip_roll_joint" joint="left_hip_roll_joint" />
+    <general name="left_hip_yaw_joint" joint="left_hip_yaw_joint" />
+    <general name="left_knee_joint" joint="left_knee_joint" />
+    <general name="left_ankle_roll_joint" joint="left_ankle_roll_joint" />
+    <general name="left_ankle_pitch_joint" joint="left_ankle_pitch_joint" />
+    <general name="right_hip_pitch_joint" joint="right_hip_pitch_joint" />
+    <general name="right_hip_roll_joint" joint="right_hip_roll_joint" />
+    <general name="right_hip_yaw_joint" joint="right_hip_yaw_joint" />
+    <general name="right_knee_joint" joint="right_knee_joint" />
+    <general name="right_ankle_roll_joint" joint="right_ankle_roll_joint" />
+    <general name="right_ankle_pitch_joint" joint="right_ankle_pitch_joint" />
+    <general name="waist_yaw_joint" joint="waist_yaw_joint" />
+    <general name="waist_roll_joint" joint="waist_roll_joint" />
+    <general name="waist_pitch_joint" joint="waist_pitch_joint" />
+    <general name="head_pitch_joint" joint="head_pitch_joint" />
+    <general name="head_yaw_joint" joint="head_yaw_joint" />
+    <general name="left_shoulder_pitch_joint" joint="left_shoulder_pitch_joint" />
+    <general name="left_shoulder_roll_joint" joint="left_shoulder_roll_joint" />
+    <general name="left_shoulder_yaw_joint" joint="left_shoulder_yaw_joint" />
+    <general name="left_elbow_joint" joint="left_elbow_joint" />
+    <general name="left_wrist_roll_joint" joint="left_wrist_roll_joint" />
+    <general name="left_wrist_pitch_joint" joint="left_wrist_pitch_joint" />
+    <general name="left_wrist_yaw_joint" joint="left_wrist_yaw_joint" />
+    <general name="right_shoulder_pitch_joint" joint="right_shoulder_pitch_joint" />
+    <general name="right_shoulder_roll_joint" joint="right_shoulder_roll_joint" />
+    <general name="right_shoulder_yaw_joint" joint="right_shoulder_yaw_joint" />
+    <general name="right_elbow_joint" joint="right_elbow_joint" />
+    <general name="right_wrist_roll_joint" joint="right_wrist_roll_joint" />
+    <general name="right_wrist_pitch_joint" joint="right_wrist_pitch_joint" />
+    <general name="right_wrist_yaw_joint" joint="right_wrist_yaw_joint" />
+    <general name="left_ankle_A_joint" joint="left_ankle_A_joint" />
+    <general name="right_ankle_A_joint" joint="right_ankle_A_joint" />
+    <general name="left_knee_motor_joint" joint="left_knee_motor_joint" />
+    <general name="right_knee_motor_joint" joint="right_knee_motor_joint" />
+    <general name="torso_constraint_R_joint" joint="torso_constraint_R_joint" />
+    <general name="torso_constraint_L_joint" joint="torso_constraint_L_joint" />
+    <general name="Yaw_11L" joint="Yaw_11L" />
+    <general name="Roll_12L" joint="Roll_12L" />
+    <general name="Pitch_13L" joint="Pitch_13L" />
+    <general name="Pitch_14L" joint="Pitch_14L" />
+    <general name="Roll_21L" joint="Roll_21L" />
+    <general name="Pitch_22L" joint="Pitch_22L" />
+    <general name="Pitch_23L" joint="Pitch_23L" />
+    <general name="Pitch_24L" joint="Pitch_24L" />
+    <general name="Roll_31L" joint="Roll_31L" />
+    <general name="Pitch_32L" joint="Pitch_32L" />
+    <general name="Pitch_33L" joint="Pitch_33L" />
+    <general name="Pitch_34L" joint="Pitch_34L" />
+    <general name="Link_41L" joint="Link_41L" />
+    <general name="Pitch_42L" joint="Pitch_42L" />
+    <general name="Pitch_43L" joint="Pitch_43L" />
+    <general name="Pitch_44L" joint="Pitch_44L" />
+    <general name="Roll_51L" joint="Roll_51L" />
+    <general name="Pitch_52L" joint="Pitch_52L" />
+    <general name="Pitch_53L" joint="Pitch_53L" />
+    <general name="Pitch_54L" joint="Pitch_54L" />
+    <general name="Yaw_11R" joint="Yaw_11R" />
+    <general name="Roll_12R" joint="Roll_12R" />
+    <general name="Pitch_13R" joint="Pitch_13R" />
+    <general name="Pitch_14R" joint="Pitch_14R" />
+    <general name="Roll_21R" joint="Roll_21R" />
+    <general name="Pitch_22R" joint="Pitch_22R" />
+    <general name="Pitch_23R" joint="Pitch_23R" />
+    <general name="Pitch_24R" joint="Pitch_24R" />
+    <general name="Roll_31R" joint="Roll_31R" />
+    <general name="Pitch_32R" joint="Pitch_32R" />
+    <general name="Pitch_33R" joint="Pitch_33R" />
+    <general name="Pitch_34R" joint="Pitch_34R" />
+    <general name="Roll_41R" joint="Roll_41R" />
+    <general name="Pitch_42R" joint="Pitch_42R" />
+    <general name="Pitch_43R" joint="Pitch_43R" />
+    <general name="Pitch_44R" joint="Pitch_44R" />
+    <general name="Roll_51R" joint="Roll_51R" />
+    <general name="Pitch_52R" joint="Pitch_52R" />
+    <general name="Pitch_53R" joint="Pitch_53R" />
+    <general name="Pitch_54R" joint="Pitch_54R" />
+  </actuator>
+</mujoco>
