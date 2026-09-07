@@ -1,13 +1,21 @@
 [project]
 name = "fyp-humanoid"
 version = "0.1.0"
+requires-python = ">=3.10,<3.11"
+environments = ["sys_platform == 'linux'"]
 dependencies = [
+    "robosuite",
+    "mujoco",
+    "fastapi",
+    "uvicorn",
+    "mediapipe==0.10.35",
+    "opencv-python",
     "torch",
     "torchvision",
-    "torchaudio",
-    "mani_skill",
-    "stable-baselines3[extra]",
-    "gymnasium",
+    "wilor-mini @ git+https://github.com/warmshao/WiLoR-mini.git",
+    "numpy<2",
+    "dill",
+    "import-ipynb",
 ]
 
 [[tool.uv.index]]
@@ -16,11 +24,10 @@ url = "https://pypi.org/simple"
 default = true
 
 [[tool.uv.index]]
-name = "pytorch-cu130"
-url = "https://download.pytorch.org/whl/cu130"
+name = "pytorch-cu117"
+url = "https://download.pytorch.org/whl/cu117"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu130" }
-torchvision = { index = "pytorch-cu130" }
-torchaudio = { index = "pytorch-cu130" }
+torch = { index = "pytorch-cu117" }
+torchvision = { index = "pytorch-cu117" }
