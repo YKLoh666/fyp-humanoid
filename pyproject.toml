@@ -2,7 +2,10 @@
 name = "fyp-humanoid"
 version = "0.1.0"
 dependencies = [
+    "numpy",
+    "mujoco",
     "torch",
+    "smplx",
     "torchvision",
     "torchaudio",
     "mani_skill",
