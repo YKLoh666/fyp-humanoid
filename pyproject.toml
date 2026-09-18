@@ -4,18 +4,24 @@ version = "0.1.0"
 requires-python = ">=3.10,<3.11"
 environments = ["sys_platform == 'linux'"]
 dependencies = [
+    "cython",
     "robosuite",
     "mujoco",
     "fastapi",
-    "uvicorn",
-    "mediapipe==0.10.35",
+    "mediapipe",
     "opencv-python",
     "torch",
     "torchvision",
     "wilor-mini @ git+https://github.com/warmshao/WiLoR-mini.git",
+    "dill", # needed by wilor-mini
     "numpy<2",
-    "dill",
     "import-ipynb",
+    "xformers",
+    "depth-anything-3",
+    "ipykernel",
+    "pyvista",
+    "trame-pyvista",
+    "ipywidgets",
 ]
 
 [[tool.uv.index]]
@@ -31,3 +37,4 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cu117" }
 torchvision = { index = "pytorch-cu117" }
+depth-anything-3 = { path = "depth-anything-3", editable = true }
