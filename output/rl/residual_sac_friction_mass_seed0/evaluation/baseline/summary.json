@@ -1,0 +1,48 @@
+{
+  "controller": "baseline",
+  "episodes": 20,
+  "failure_reasons": {
+    "EXCESSIVE_CONTACT_PENETRATION": 8,
+    "GRASP_LOST_DURING_LIFT": 9,
+    "LIFT_THRESHOLD_NOT_REACHED": 3
+  },
+  "failures": 20,
+  "means": {
+    "maximum_lift_height": 0.06534447404965546,
+    "maximum_object_velocity": 0.21839381589876233,
+    "maximum_residual": 0.0,
+    "maximum_torque": 0.10000000000000002,
+    "maximum_tracking_error": 1.2878232932258498,
+    "mean_residual": 0.0,
+    "mean_torque": 0.04677297689034658,
+    "mean_tracking_error": 0.9084774239763685,
+    "object_displacement": 0.08080653918437422,
+    "stable_hold_time": 0.0,
+    "total_reward": -392.803096936473
+  },
+  "q_ref_sha256": "019b587e40ec8456ead1c4b4b225d362c32d09a47d9aea8c5ffac3867ac68188",
+  "success_rate": 0.0,
+  "successes": 0,
+  "test_seeds": [
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99
+  ]
+}

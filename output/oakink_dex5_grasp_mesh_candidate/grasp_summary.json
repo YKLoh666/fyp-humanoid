@@ -1,0 +1,143 @@
+{
+  "success": true,
+  "status": "SUCCESS",
+  "reason": "STABLE_HOLD_COMPLETED",
+  "simulation_time": 1.54999999999994,
+  "stable_hold_time": 0.5,
+  "maximum_stable_hold_time": 0.5,
+  "warnings": [
+    "JOINT_TRACKING_ERROR",
+    "ACTUATOR_SATURATION"
+  ],
+  "oakink_path": "D:\\OakInk\\hand_param.pkl",
+  "retargeting": {
+    "frame_count": 1,
+    "calibration": "neutral",
+    "keep_global_orient": false,
+    "maximum_retarget_loss": 0.0011427643476054072,
+    "maximum_calibration_rmse": 0.025456063881305533,
+    "mano_backend": "smplx",
+    "pose_format": "auto",
+    "quaternion_order": "wxyz"
+  },
+  "retarget_losses": [
+    0.0011427643476054072
+  ],
+  "command_joint_names": [
+    "Yaw_11R",
+    "Roll_12R",
+    "Pitch_13R",
+    "Pitch_14R",
+    "Roll_21R",
+    "Pitch_22R",
+    "Pitch_23R",
+    "Roll_31R",
+    "Pitch_32R",
+    "Pitch_33R",
+    "Roll_41R",
+    "Pitch_42R",
+    "Pitch_43R",
+    "Roll_51R",
+    "Pitch_52R",
+    "Pitch_53R"
+  ],
+  "scene": {
+    "urdf_path": "C:\\fyp-humanoid\\assets\\robots\\Dex5-1P\\R\\Dex5-URDF-R.urdf",
+    "simplified": false,
+    "hand_position": [
+      0.1,
+      0.005,
+      0.002
+    ],
+    "hand_quaternion": [
+      0.5,
+      -0.5,
+      0.5,
+      0.5
+    ],
+    "bottle_position": [
+      0.01,
+      0.035,
+      0.01
+    ],
+    "bottle_quaternion": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "bottle_radius": 0.024,
+    "bottle_height": 0.12,
+    "bottle_mass": 0.06,
+    "bottle_support": true,
+    "support_radius": 0.12,
+    "support_half_height": 0.005,
+    "friction": [
+      1.2,
+      0.02,
+      0.001
+    ],
+    "floor_z": -0.18,
+    "gravity": -9.81,
+    "timestep": 0.001,
+    "torque_limit": 0.5,
+    "joint_damping": 0.05,
+    "joint_armature": 0.001,
+    "solver_iterations": 100
+  },
+  "thresholds": {
+    "min_contacts": 2,
+    "min_fingers": 2,
+    "require_thumb": true,
+    "min_normal_force": 0.1,
+    "max_linear_speed": 0.05,
+    "max_angular_speed": 1.0,
+    "max_hand_distance": 0.25,
+    "max_bottle_drift": 0.03,
+    "max_orientation_drift": 0.5235987755982988,
+    "max_penetration": 0.008,
+    "max_tracking_error": 0.2,
+    "max_retarget_loss": 0.003
+  },
+  "final_metrics": {
+    "simulation_time": 1.54999999999994,
+    "phase": "HOLD",
+    "status": "SUCCESS",
+    "frame_index": 0,
+    "stable_hold_time": 0.5,
+    "contact_count": 10,
+    "thumb_contact": true,
+    "palm_contacts": 2,
+    "finger_contacts": "{\"index\": 0, \"little\": 1, \"middle\": 4, \"ring\": 1, \"thumb\": 2}",
+    "contact_locations": "[[0.05328739455199791, 0.019358252505692577, 0.04381938273112361], [0.04597796529506452, 0.017280116374093338, 0.02278953500413637], [0.023195745277710955, 0.05421133356840677, -0.0332426651409785], [0.023111505873209058, 0.05418493198633527, -0.03348547443437907], [0.009637656740422364, 0.02110296463310768, 0.010350712247843936], [0.00970017160282238, 0.021121806156643122, 0.010531109965006776], [0.0175004592452232, 0.05567552936414065, 0.014428762380062375], [0.01726449442413619, 0.05559043741526487, 0.013720411393234919], [0.025117460095208405, 0.05785511932190365, 0.03466847842161366], [0.030456049226443273, 0.05887241330641049, 0.054481191700073685]]",
+    "total_normal_force": 104.81506558252275,
+    "total_tangential_force": 12.917306769017207,
+    "maximum_penetration": 0.0018488947222103612,
+    "floor_contact": false,
+    "support_contact": false,
+    "bottle_position": "[0.035455170800477886, 0.037587272728950585, 0.026445594523725958]",
+    "bottle_quaternion_wxyz": "[0.9828383560119734, -0.03806898663173528, 0.16773757447722304, 0.06666051542715073]",
+    "bottle_linear_velocity": "[0.0016489189542775382, 0.0008981026916037427, 0.0004511920628884528]",
+    "bottle_angular_velocity": "[-0.031868064296567786, 0.1409525758217463, 0.08637713927777092]",
+    "bottle_linear_speed": 0.0019310868546119709,
+    "bottle_angular_speed": 0.1683573946775334,
+    "distance_to_hand": 0.07632530649741873,
+    "q_ref": "[0.48436790704727173, 0.9682629108428955, 1.5609136819839478, 0.8202999830245972, -0.31268566846847534, 0.17470134794712067, 0.9220277667045593, 0.0660131573677063, 1.3715341091156006, 1.518859624862671, 0.016265124082565308, 1.3883754014968872, 1.516158938407898, -0.10516512393951416, 1.3063175678253174, 1.4850517511367798]",
+    "actual_q": "[-0.038695258304060204, 0.9569900083474705, 0.8653989464847436, 0.7827059435436653, -0.31448248733561707, 0.1745578112198034, 0.9219200458786994, 0.07488472319716098, 0.9116846370292616, 0.7634085427295514, 0.018215025015559022, 1.0312764266558663, 0.6637283479967818, -0.10111949103908692, 1.0243789694544072, 0.6835534418559717]",
+    "maximum_tracking_error": 0.8524305904111161,
+    "torque": "[0.5, 0.08731933452269756, 0.5, 0.30672809857613526, 0.014374551285116822, 0.0011482936618828388, 0.0008617654470290579, 0.00020152296398198938, -0.07618973984178315, 0.5, 0.5, 0.29442852945432896, -0.01645555621519499, 0.5, 0.5, 0.27499410497001586, -0.031076856056983362, 0.5, 0.5, 0.28452114979456455]",
+    "saturated_actuators": 8,
+    "joint_limit_hits": 0,
+    "reason": "STABLE_HOLD_COMPLETED",
+    "warnings": [
+      "JOINT_TRACKING_ERROR",
+      "ACTUATOR_SATURATION"
+    ],
+    "target_limit_count": 0,
+    "maximum_retarget_loss": 0.0011427643476054072
+  },
+  "artifacts": {
+    "q_ref_sequence": "output\\oakink_dex5_grasp_mesh_candidate\\q_ref_sequence.npy",
+    "metrics_csv": "output\\oakink_dex5_grasp_mesh_candidate\\grasp_metrics.csv"
+  }
+}

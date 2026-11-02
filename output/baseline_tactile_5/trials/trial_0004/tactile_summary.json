@@ -1,0 +1,190 @@
+{
+  "artifacts": {
+    "csv": "output\\baseline_tactile_5\\trials\\trial_0004\\tactile_observations.csv",
+    "npz": "output\\baseline_tactile_5\\trials\\trial_0004\\tactile_observations.npz",
+    "raw_contacts_jsonl": null
+  },
+  "maximum_contacting_fingers": 4,
+  "maximum_friction_ratio": 1.1999961224576638,
+  "maximum_normal_force_per_finger": {
+    "index": 0.0,
+    "little": 8.084193719702446,
+    "middle": 6.229504510064831,
+    "ring": 7.8387098346700235,
+    "thumb": 3.143336015282345
+  },
+  "maximum_object_angular_velocity": 1.7353154611267507,
+  "maximum_object_displacement": 0.11421377662776303,
+  "maximum_object_velocity": 0.13344063669532236,
+  "maximum_tangential_force_per_finger": {
+    "index": 0.0,
+    "little": 5.806524913791085,
+    "middle": 2.3084840574147987,
+    "ring": 3.7314770033128317,
+    "thumb": 3.7653790884488325
+  },
+  "maximum_torque": 0.1,
+  "maximum_total_normal_force": 18.94554320016514,
+  "maximum_total_tangential_force": 10.57942895533515,
+  "metadata": {
+    "effective_observation_hz": 50.0,
+    "episode_length": 12.000999999998788,
+    "friction": 1.2,
+    "global_seed": 42,
+    "grasp_reason": "LIFT_AND_STABLE_HOLD_COMPLETED",
+    "grasp_status": "SUCCESS",
+    "initial_bottle_position": [
+      0.01,
+      0.035,
+      0.01
+    ],
+    "initial_bottle_quaternion_wxyz": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "initial_hand_position": [
+      -0.08,
+      0.005,
+      0.018
+    ],
+    "initial_hand_quaternion_wxyz": [
+      0.5,
+      -0.5,
+      -0.5,
+      -0.5
+    ],
+    "object_mass": 0.06,
+    "observation_dimensions": {
+      "combined": 148,
+      "object": 14,
+      "proprioception": 80,
+      "retargeting_view": 32,
+      "tactile": 54
+    },
+    "observation_interval": 20,
+    "physics_timestep": 0.001,
+    "q_ref_sha256": "019b587e40ec8456ead1c4b4b225d362c32d09a47d9aea8c5ffac3867ac68188",
+    "q_ref_source": "D:\\OakInk\\hand_param.pkl",
+    "randomization": [],
+    "retargeting": {
+      "calibration": "neutral",
+      "frame_count": 1,
+      "keep_global_orient": false,
+      "mano_backend": "smplx",
+      "maximum_calibration_rmse": 0.02545615822094099,
+      "maximum_retarget_loss": 0.002524407347664237,
+      "pose_format": "auto",
+      "quaternion_order": "wxyz"
+    },
+    "support_enabled": true,
+    "support_released_before_hold": true,
+    "trial_index": 3,
+    "trial_seed": null
+  },
+  "observation_dimensions": {
+    "combined": 148,
+    "object": 14,
+    "proprioception": 80,
+    "retargeting_view": 32,
+    "tactile": 54
+  },
+  "observations_finite": true,
+  "resolved_finger_geoms": {
+    "index": [
+      {
+        "id": 13,
+        "name": "dex5_collision_5"
+      },
+      {
+        "id": 15,
+        "name": "dex5_collision_6"
+      },
+      {
+        "id": 17,
+        "name": "dex5_collision_7"
+      },
+      {
+        "id": 19,
+        "name": "dex5_collision_8"
+      }
+    ],
+    "little": [
+      {
+        "id": 37,
+        "name": "dex5_collision_17"
+      },
+      {
+        "id": 39,
+        "name": "dex5_collision_18"
+      },
+      {
+        "id": 41,
+        "name": "dex5_collision_19"
+      },
+      {
+        "id": 43,
+        "name": "dex5_collision_20"
+      }
+    ],
+    "middle": [
+      {
+        "id": 21,
+        "name": "dex5_collision_9"
+      },
+      {
+        "id": 23,
+        "name": "dex5_collision_10"
+      },
+      {
+        "id": 25,
+        "name": "dex5_collision_11"
+      },
+      {
+        "id": 27,
+        "name": "dex5_collision_12"
+      }
+    ],
+    "ring": [
+      {
+        "id": 29,
+        "name": "dex5_collision_13"
+      },
+      {
+        "id": 31,
+        "name": "dex5_collision_14"
+      },
+      {
+        "id": 33,
+        "name": "dex5_collision_15"
+      },
+      {
+        "id": 35,
+        "name": "dex5_collision_16"
+      }
+    ],
+    "thumb": [
+      {
+        "id": 5,
+        "name": "dex5_collision_1"
+      },
+      {
+        "id": 7,
+        "name": "dex5_collision_2"
+      },
+      {
+        "id": 9,
+        "name": "dex5_collision_3"
+      },
+      {
+        "id": 11,
+        "name": "dex5_collision_4"
+      }
+    ]
+  },
+  "sample_count": 601,
+  "slip_events": 8,
+  "total_contact_duration": 11.719999999998787,
+  "total_simulation_time": 11.999999999998789
+}

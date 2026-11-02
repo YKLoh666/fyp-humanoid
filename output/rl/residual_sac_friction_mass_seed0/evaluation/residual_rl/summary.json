@@ -1,0 +1,49 @@
+{
+  "controller": "residual_rl",
+  "episodes": 20,
+  "failure_reasons": {
+    "BOTTLE_ESCAPED_HAND": 9,
+    "EXCESSIVE_CONTACT_PENETRATION": 1,
+    "GRASP_LOST_DURING_LIFT": 3,
+    "LIFT_THRESHOLD_NOT_REACHED": 7
+  },
+  "failures": 20,
+  "means": {
+    "maximum_lift_height": 0.08979399724228167,
+    "maximum_object_velocity": 0.9278604609700242,
+    "maximum_residual": 0.07994202327728273,
+    "maximum_torque": 0.10000000000000002,
+    "maximum_tracking_error": 1.439545088954781,
+    "mean_residual": 0.2015248873254949,
+    "mean_torque": 0.052534476930290494,
+    "mean_tracking_error": 1.0628438668688693,
+    "object_displacement": 0.10106916027261192,
+    "stable_hold_time": 0.0,
+    "total_reward": -448.44052805080554
+  },
+  "q_ref_sha256": "019b587e40ec8456ead1c4b4b225d362c32d09a47d9aea8c5ffac3867ac68188",
+  "success_rate": 0.0,
+  "successes": 0,
+  "test_seeds": [
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99
+  ]
+}

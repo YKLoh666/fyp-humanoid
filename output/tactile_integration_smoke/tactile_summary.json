@@ -1,0 +1,193 @@
+{
+  "artifacts": {
+    "csv": "output\\tactile_integration_smoke\\tactile_observations.csv",
+    "npz": "output\\tactile_integration_smoke\\tactile_observations.npz",
+    "raw_contacts_jsonl": null
+  },
+  "maximum_contacting_fingers": 1,
+  "maximum_friction_ratio": 1.199986395723842,
+  "maximum_normal_force_per_finger": {
+    "index": 0.0,
+    "little": 1.4917099830820413,
+    "middle": 0.0,
+    "ring": 0.0,
+    "thumb": 0.0
+  },
+  "maximum_object_angular_velocity": 1.0565952052434442,
+  "maximum_object_displacement": 0.12982709980626048,
+  "maximum_object_velocity": 1.5874108206551085,
+  "maximum_tangential_force_per_finger": {
+    "index": 0.0,
+    "little": 1.7900316980637558,
+    "middle": 0.0,
+    "ring": 0.0,
+    "thumb": 0.0
+  },
+  "metadata": {
+    "friction": [
+      1.2,
+      0.02,
+      0.001
+    ],
+    "grasp_reason": "BOTTLE_TOUCHED_FLOOR",
+    "grasp_status": "FAILED",
+    "hand_position": [
+      0.1,
+      0.005,
+      0.002
+    ],
+    "hand_quaternion_wxyz": [
+      0.5,
+      -0.5,
+      0.5,
+      0.5
+    ],
+    "mano_root": "D:\\MANO",
+    "mujoco_version": "3.13.0",
+    "oakink_path": "D:\\OakInk\\hand_param.pkl",
+    "object_initial_position": [
+      0.01,
+      0.035,
+      0.01
+    ],
+    "object_initial_quaternion_wxyz": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "object_mass": 0.06,
+    "q_ref_final": [
+      0.4081292152404785,
+      1.4145700931549072,
+      1.4004864692687988,
+      0.8202999830245972,
+      -0.23182964324951172,
+      0.30402418971061707,
+      1.377003788948059,
+      -0.13180536031723022,
+      1.2271177768707275,
+      1.3501759767532349,
+      -0.08817967772483826,
+      1.2448116540908813,
+      1.3511360883712769,
+      -0.18896369636058807,
+      1.182363510131836,
+      1.3357443809509277
+    ],
+    "q_ref_source": "D:\\OakInk\\hand_param.pkl",
+    "seed": 11,
+    "slip_thresholds": {
+      "angular_speed": 1.0,
+      "displacement": 0.03,
+      "friction_ratio": 0.9,
+      "linear_speed": 0.05
+    },
+    "support_enabled": true,
+    "support_released_before_hold": true,
+    "timestep": 0.001,
+    "urdf_path": "C:\\fyp-humanoid\\assets\\robots\\Dex5-1P\\R\\Dex5-URDF-R.urdf"
+  },
+  "observation_dimensions": {
+    "combined": 148,
+    "object": 14,
+    "proprioception": 80,
+    "tactile": 54
+  },
+  "resolved_finger_geoms": {
+    "index": [
+      {
+        "id": 13,
+        "name": "dex5_collision_5"
+      },
+      {
+        "id": 15,
+        "name": "dex5_collision_6"
+      },
+      {
+        "id": 17,
+        "name": "dex5_collision_7"
+      },
+      {
+        "id": 19,
+        "name": "dex5_collision_8"
+      }
+    ],
+    "little": [
+      {
+        "id": 37,
+        "name": "dex5_collision_17"
+      },
+      {
+        "id": 39,
+        "name": "dex5_collision_18"
+      },
+      {
+        "id": 41,
+        "name": "dex5_collision_19"
+      },
+      {
+        "id": 43,
+        "name": "dex5_collision_20"
+      }
+    ],
+    "middle": [
+      {
+        "id": 21,
+        "name": "dex5_collision_9"
+      },
+      {
+        "id": 23,
+        "name": "dex5_collision_10"
+      },
+      {
+        "id": 25,
+        "name": "dex5_collision_11"
+      },
+      {
+        "id": 27,
+        "name": "dex5_collision_12"
+      }
+    ],
+    "ring": [
+      {
+        "id": 29,
+        "name": "dex5_collision_13"
+      },
+      {
+        "id": 31,
+        "name": "dex5_collision_14"
+      },
+      {
+        "id": 33,
+        "name": "dex5_collision_15"
+      },
+      {
+        "id": 35,
+        "name": "dex5_collision_16"
+      }
+    ],
+    "thumb": [
+      {
+        "id": 5,
+        "name": "dex5_collision_1"
+      },
+      {
+        "id": 7,
+        "name": "dex5_collision_2"
+      },
+      {
+        "id": 9,
+        "name": "dex5_collision_3"
+      },
+      {
+        "id": 11,
+        "name": "dex5_collision_4"
+      }
+    ]
+  },
+  "sample_count": 465,
+  "slip_events": 4,
+  "total_contact_duration": 0.034,
+  "total_simulation_time": 0.46400000000000036
+}

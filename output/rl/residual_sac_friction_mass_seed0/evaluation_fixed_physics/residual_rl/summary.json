@@ -1,0 +1,46 @@
+{
+  "controller": "residual_rl",
+  "episodes": 20,
+  "failure_reasons": {
+    "GRASP_LOST_DURING_LIFT": 20
+  },
+  "failures": 20,
+  "means": {
+    "maximum_lift_height": 0.007379902630218047,
+    "maximum_object_velocity": 0.19084891995557282,
+    "maximum_residual": 0.07986242294311525,
+    "maximum_torque": 0.10000000000000002,
+    "maximum_tracking_error": 1.080313216052757,
+    "mean_residual": 0.2101856630153635,
+    "mean_torque": 0.06728319599616638,
+    "mean_tracking_error": 0.5975029136985129,
+    "object_displacement": 0.024425181541705584,
+    "stable_hold_time": 0.0,
+    "total_reward": -67.58893342468909
+  },
+  "q_ref_sha256": "019b587e40ec8456ead1c4b4b225d362c32d09a47d9aea8c5ffac3867ac68188",
+  "success_rate": 0.0,
+  "successes": 0,
+  "test_seeds": [
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99
+  ]
+}

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import importlib
+import inspect
 import pickle
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import mujoco
@@ -38,6 +42,14 @@ except ModuleNotFoundError:
 # ---------------------------------------------------------------------
 # OakInk / MANO utilities
 # ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class OakInkManoFrame:
+    index: int
+    pose_axis_angle: np.ndarray
+    shape: np.ndarray
+    translation: np.ndarray
 
 def load_oakink_hand_param(path: str | Path) -> dict:
     """
@@ -157,6 +169,131 @@ def to_numpy(value) -> np.ndarray:
     return np.asarray(value)
 
 
+def _pose_frames(
+    pose: np.ndarray,
+    *,
+    pose_format: str,
+    quat_order: str,
+) -> np.ndarray:
+    pose = np.asarray(pose, dtype=np.float32)
+    if pose.shape == (48,):
+        detected_format = "axis-angle"
+        frames = pose.reshape(1, 48)
+    elif pose.shape == (16, 3):
+        detected_format = "axis-angle"
+        frames = pose.reshape(1, 48)
+    elif pose.shape == (64,):
+        detected_format = "quaternion"
+        frames = pose.reshape(1, 16, 4)
+    elif pose.shape == (16, 4):
+        detected_format = "quaternion"
+        frames = pose.reshape(1, 16, 4)
+    elif pose.ndim == 2 and pose.shape[1] == 48:
+        detected_format = "axis-angle"
+        frames = pose.reshape(-1, 48)
+    elif pose.ndim == 2 and pose.shape[1] == 64:
+        detected_format = "quaternion"
+        frames = pose.reshape(-1, 16, 4)
+    elif pose.ndim == 3 and pose.shape[1:] == (16, 3):
+        detected_format = "axis-angle"
+        frames = pose.reshape(-1, 48)
+    elif pose.ndim == 3 and pose.shape[1:] == (16, 4):
+        detected_format = "quaternion"
+        frames = pose
+    else:
+        raise ValueError(
+            "Expected MANO pose shape (48,), (16,3), (64,), (16,4), "
+            f"(T,48), (T,16,3), (T,64), or (T,16,4); got {pose.shape}"
+        )
+
+    if pose_format != "auto" and pose_format != detected_format:
+        values_per_frame = int(np.prod(frames.shape[1:]))
+        raise ValueError(
+            f"MANO pose has {values_per_frame} values per frame, which is "
+            f"{detected_format} data, but pose_format={pose_format!r}. "
+            "A quaternion MANO frame requires 64 values (16 x 4)."
+        )
+    if detected_format == "axis-angle":
+        return frames.astype(np.float32)
+    return np.stack(
+        [oakink_pose_to_axis_angle(frame, quat_order=quat_order) for frame in frames]
+    ).astype(np.float32)
+
+
+def _broadcast_mano_parameter(
+    value,
+    *,
+    name: str,
+    width: int,
+    frame_count: int,
+) -> np.ndarray:
+    array = np.asarray(to_numpy(value), dtype=np.float32)
+    array = np.squeeze(array)
+    if array.shape == (width,):
+        return np.repeat(array[None, :], frame_count, axis=0)
+    if array.ndim == 2 and array.shape[1] == width:
+        if array.shape[0] == 1:
+            return np.repeat(array, frame_count, axis=0)
+        if array.shape[0] == frame_count:
+            return array.astype(np.float32)
+    raise ValueError(
+        f"Expected {name} shape ({width},), (1,{width}), or "
+        f"({frame_count},{width}); got {array.shape}"
+    )
+
+
+def extract_oakink_mano_frames(
+    data: dict,
+    *,
+    pose_format: str = "auto",
+    quat_order: str = "wxyz",
+    frame_stride: int = 1,
+    max_frames: int | None = None,
+) -> list[OakInkManoFrame]:
+    if pose_format not in {"auto", "axis-angle", "quaternion"}:
+        raise ValueError("pose_format must be 'auto', 'axis-angle', or 'quaternion'")
+    if quat_order not in {"wxyz", "xyzw"}:
+        raise ValueError("quat_order must be 'wxyz' or 'xyzw'")
+    if frame_stride <= 0:
+        raise ValueError("frame_stride must be positive")
+    if max_frames is not None and max_frames <= 0:
+        raise ValueError("max_frames must be positive")
+
+    pose = find_key_recursive(data, ("pose", "mano_pose", "hand_pose"))
+    shape = find_key_recursive(data, ("shape", "betas", "mano_shape"))
+    translation = find_key_recursive(data, ("tsl", "trans", "translation", "transl"))
+    if pose is None:
+        raise KeyError("Could not find MANO pose in OakInk data")
+    if shape is None:
+        raise KeyError("Could not find MANO shape/betas in OakInk data")
+    if translation is None:
+        raise KeyError("Could not find MANO translation in OakInk data")
+
+    poses = _pose_frames(to_numpy(pose), pose_format=pose_format, quat_order=quat_order)
+    shapes = _broadcast_mano_parameter(shape, name="MANO shape", width=10, frame_count=len(poses))
+    translations = _broadcast_mano_parameter(
+        translation,
+        name="MANO translation",
+        width=3,
+        frame_count=len(poses),
+    )
+    if not all(np.all(np.isfinite(value)) for value in (poses, shapes, translations)):
+        raise ValueError("OakInk MANO parameters must contain only finite values")
+
+    selected_indices = list(range(0, len(poses), frame_stride))
+    if max_frames is not None:
+        selected_indices = selected_indices[:max_frames]
+    return [
+        OakInkManoFrame(
+            index=index,
+            pose_axis_angle=poses[index].copy(),
+            shape=shapes[index].copy(),
+            translation=translations[index].copy(),
+        )
+        for index in selected_indices
+    ]
+
+
 # ---------------------------------------------------------------------
 # MANO model loading
 # ---------------------------------------------------------------------
@@ -184,23 +321,64 @@ def load_mano_model(
 
     mano_root = Path(mano_root)
 
+    if not hasattr(inspect, "getargspec"):
+        inspect.getargspec = inspect.getfullargspec
+
+    numpy_aliases = {
+        "bool": bool,
+        "int": int,
+        "float": float,
+        "complex": complex,
+        "object": object,
+        "unicode": str,
+        "str": str,
+    }
+    for alias, value in numpy_aliases.items():
+        if alias not in np.__dict__:
+            setattr(np, alias, value)
+
     if side.lower() not in ("right", "left"):
         raise ValueError("side must be 'right' or 'left'")
 
     try:
         import smplx
-
-        mano = smplx.create(
-            model_path=str(mano_root),
-            model_type="mano",
-            use_pca=False,
-            flat_hand_mean=False,
-            is_rhand=side.lower() == "right",
-            batch_size=1,
-        )
-        return mano, "smplx"
     except ImportError:
-        pass
+        smplx = None
+
+    if smplx is not None:
+        smplx_model_root = mano_root
+        if (mano_root / "MANO_RIGHT.pkl").is_file() or (mano_root / "MANO_LEFT.pkl").is_file():
+            smplx_loader = smplx.MANO
+        else:
+            smplx_loader = smplx.create
+
+        try:
+            if smplx_loader is smplx.MANO:
+                mano = smplx.MANO(
+                    model_path=str(smplx_model_root),
+                    use_pca=False,
+                    flat_hand_mean=False,
+                    is_rhand=side.lower() == "right",
+                    batch_size=1,
+                )
+            else:
+                mano = smplx.create(
+                    model_path=str(smplx_model_root),
+                    model_type="mano",
+                    use_pca=False,
+                    flat_hand_mean=False,
+                    is_rhand=side.lower() == "right",
+                    batch_size=1,
+                )
+        except Exception as exc:
+            raise RuntimeError(
+                f"smplx is installed, but could not load MANO from {smplx_model_root}.\n"
+                "Expected one of these layouts:\n"
+                "  <mano-root>\\mano\\MANO_RIGHT.pkl and MANO_LEFT.pkl\n"
+                "  <mano-root>\\MANO_RIGHT.pkl and MANO_LEFT.pkl\n"
+                f"Original smplx error: {exc}"
+            ) from exc
+        return mano, "smplx"
 
     try:
         from manopth.manolayer import ManoLayer
@@ -228,6 +406,8 @@ def load_mano_model(
 
 def oakink_pose_to_axis_angle(
     pose: np.ndarray,
+    *,
+    quat_order: str = "wxyz",
 ) -> np.ndarray:
     """
     Convert OakInk MANO quaternion pose to MANO axis-angle pose.
@@ -246,20 +426,20 @@ def oakink_pose_to_axis_angle(
             ↓
         (48,)
 
-    IMPORTANT:
-    Quaternion ordering can vary between datasets/libraries.
-
-    This function assumes quaternion format:
-
-        [w, x, y, z]
-
-    which is the common convention for MANO/OakInk data.
-
-    If your OakInk file stores [x, y, z, w], use the --quat-xyzw
-    option in the command line.
+    The 48-value representation is already axis-angle. Quaternion input
+    requires 64 values and may use WXYZ or XYZW ordering.
     """
 
     pose = np.asarray(pose, dtype=np.float32)
+
+    if quat_order not in {"wxyz", "xyzw"}:
+        raise ValueError("quat_order must be 'wxyz' or 'xyzw'")
+
+    if pose.shape == (48,) or pose.size == 48:
+        return pose.reshape(16, 3).astype(np.float32)
+
+    if pose.shape == (16, 3):
+        return pose.astype(np.float32)
 
     if pose.shape == (16, 4):
         quats = pose.copy()
@@ -269,14 +449,17 @@ def oakink_pose_to_axis_angle(
 
     else:
         raise ValueError(
-            f"Expected OakInk pose shape (16,4), got {pose.shape}"
+            f"Expected OakInk pose shape (48,), (16,3), or (16,4), got {pose.shape}"
         )
 
     # Normalize quaternion.
     norm = np.linalg.norm(quats, axis=1, keepdims=True)
     quats = quats / np.clip(norm, 1e-8, None)
 
-    # Assume [w, x, y, z].
+    if quat_order == "xyzw":
+        quats = quats[:, [3, 0, 1, 2]]
+
+    # Convert normalized [w, x, y, z].
     w = quats[:, 0]
     x = quats[:, 1]
     y = quats[:, 2]
@@ -318,6 +501,8 @@ def generate_mano_vertices(
     pose: np.ndarray,
     shape: np.ndarray,
     translation: np.ndarray,
+    *,
+    use_global_orient: bool = True,
 ) -> np.ndarray:
     """
     Run MANO forward pass.
@@ -336,6 +521,9 @@ def generate_mano_vertices(
     # ---------------------------------------------------------------
 
     pose_axis_angle = oakink_pose_to_axis_angle(pose)
+    if not use_global_orient:
+        pose_axis_angle = pose_axis_angle.copy()
+        pose_axis_angle[:3] = 0.0
 
     # manopth expects:
     #
@@ -584,6 +772,19 @@ def main() -> None:
         "--simplified",
         action="store_true",
         help="Replace robot meshes with spheres for MuJoCo debugging.",
+    )
+
+    parser.add_argument(
+        "--animate",
+        action="store_true",
+        help="Animate open hand to retargeted grasp in the MuJoCo viewer.",
+    )
+
+    parser.add_argument(
+        "--fps",
+        type=float,
+        default=30.0,
+        help="Viewer animation FPS when --animate is used.",
     )
 
     args = parser.parse_args()
@@ -882,7 +1083,28 @@ def main() -> None:
                     separator=", ",
                 ),
             )
-            launch_viewer(model, data)
+            if args.animate:
+                mujoco_viewer = importlib.import_module("mujoco.viewer")
+
+                frame_delay = 1.0 / max(args.fps, 1e-6)
+                phase = np.linspace(0.0, 1.0, 45, dtype=np.float32)
+                alphas = np.concatenate([phase, phase[::-1]])
+                with mujoco_viewer.launch_passive(model, data) as viewer:
+                    frame_index = 0
+                    while viewer.is_running():
+                        alpha = float(alphas[frame_index % len(alphas)])
+                        animated_q_ref = result.q_ref * alpha
+                        apply_q_ref(
+                            model,
+                            data,
+                            kinematics,
+                            animated_q_ref,
+                        )
+                        viewer.sync()
+                        frame_index += 1
+                        time.sleep(frame_delay)
+            else:
+                launch_viewer(model, data)
         finally:
             if hasattr(loaded_urdf, "cleanup"):
                 loaded_urdf.cleanup()

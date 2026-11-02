@@ -1,0 +1,219 @@
+{
+  "seed": 42,
+  "trials": 2,
+  "randomization": [],
+  "friction_range": [
+    0.5,
+    1.2
+  ],
+  "mass_range": [
+    0.05,
+    0.1
+  ],
+  "initial_hand_position": [
+    -0.08,
+    0.005,
+    0.018
+  ],
+  "initial_hand_quaternion_wxyz": [
+    0.5,
+    -0.5,
+    -0.5,
+    -0.5
+  ],
+  "initial_bottle_position": [
+    0.01,
+    0.035,
+    0.01
+  ],
+  "initial_bottle_quaternion_wxyz": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "baseline_scene": {
+    "urdf_path": "C:\\fyp-humanoid\\assets\\robots\\Dex5-1P\\R\\Dex5-URDF-R.urdf",
+    "simplified": false,
+    "hand_position": [
+      -0.08,
+      0.005,
+      0.018
+    ],
+    "hand_quaternion": [
+      0.5,
+      -0.5,
+      -0.5,
+      -0.5
+    ],
+    "movable_base": true,
+    "base_lift_height": 0.12,
+    "base_lift_speed": 0.02,
+    "base_lift_kp": 400.0,
+    "base_lift_kd": 30.0,
+    "base_lift_force_limit": 20.0,
+    "base_lift_completion_tolerance": 0.005,
+    "bottle_position": [
+      0.01,
+      0.035,
+      0.01
+    ],
+    "bottle_quaternion": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "bottle_radius": 0.024,
+    "bottle_height": 0.12,
+    "bottle_mass": 0.06,
+    "bottle_support": true,
+    "support_radius": 0.12,
+    "support_half_height": 0.005,
+    "friction": [
+      1.2,
+      0.02,
+      0.001
+    ],
+    "sliding_friction": null,
+    "floor_z": -0.18,
+    "gravity": -9.81,
+    "timestep": 0.001,
+    "torque_limit": 0.1,
+    "joint_damping": 0.05,
+    "joint_armature": 0.001,
+    "solver_iterations": 100
+  },
+  "thresholds": {
+    "min_contacts": 2,
+    "min_fingers": 2,
+    "require_thumb": true,
+    "min_normal_force": 0.1,
+    "max_linear_speed": 0.05,
+    "max_angular_speed": 1.0,
+    "max_hand_distance": 0.25,
+    "max_bottle_drift": 0.03,
+    "max_orientation_drift": 0.5235987755982988,
+    "max_penetration": 0.008,
+    "max_tracking_error": 0.2,
+    "max_retarget_loss": 0.003
+  },
+  "retargeting": {
+    "frame_count": 1,
+    "calibration": "neutral",
+    "keep_global_orient": false,
+    "maximum_retarget_loss": 0.005144553259015083,
+    "maximum_calibration_rmse": 0.02545615822094099,
+    "mano_backend": "smplx",
+    "pose_format": "auto",
+    "quaternion_order": "wxyz"
+  },
+  "q_ref_sequence": "output\\randomized_smoke\\q_ref_sequence.npy",
+  "successes": 0,
+  "failures": 2,
+  "success_rate": 0.0,
+  "failure_rate": 1.0,
+  "failure_reasons": {
+    "RETARGETING_ERROR": 2
+  },
+  "friction_bins": [
+    {
+      "lower": 0.5,
+      "upper": 0.7,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    },
+    {
+      "lower": 0.7,
+      "upper": 0.9,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    },
+    {
+      "lower": 0.9,
+      "upper": 1.1,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    },
+    {
+      "lower": 1.1,
+      "upper": 1.2,
+      "trials": 2,
+      "successes": 0,
+      "failures": 2,
+      "success_rate": 0.0,
+      "failure_reasons": {
+        "RETARGETING_ERROR": 2
+      }
+    }
+  ],
+  "mass_bins": [
+    {
+      "lower": 0.05,
+      "upper": 0.0625,
+      "trials": 2,
+      "successes": 0,
+      "failures": 2,
+      "success_rate": 0.0,
+      "failure_reasons": {
+        "RETARGETING_ERROR": 2
+      }
+    },
+    {
+      "lower": 0.0625,
+      "upper": 0.075,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    },
+    {
+      "lower": 0.075,
+      "upper": 0.0875,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    },
+    {
+      "lower": 0.0875,
+      "upper": 0.1,
+      "trials": 0,
+      "successes": 0,
+      "failures": 0,
+      "success_rate": null,
+      "failure_reasons": {}
+    }
+  ],
+  "sampled_trials": [
+    {
+      "trial_index": 0,
+      "seed": 42,
+      "randomization": [],
+      "sliding_friction": 1.2,
+      "bottle_mass": 0.06
+    },
+    {
+      "trial_index": 1,
+      "seed": 42,
+      "randomization": [],
+      "sliding_friction": 1.2,
+      "bottle_mass": 0.06
+    }
+  ],
+  "artifacts": {
+    "trial_results_csv": "output\\randomized_smoke\\randomized_grasp_trials.csv",
+    "binned_results_csv": "output\\randomized_smoke\\randomized_grasp_bins.csv"
+  }
+}
