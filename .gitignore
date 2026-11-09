@@ -1,4 +1,11 @@
 .venv
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 data
 results
+models
+runs/
+third_party/arctic/data/
+third_party/arctic/

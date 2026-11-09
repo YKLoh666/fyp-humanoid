@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import numpy as np
+
+from ..core import HANDS
+from ..detection import WiLoRDetection
+from ..normalization import PalmFrameNormalizer
+
+MM = 1000.0
+
+from .core import _abs_joints, _accel, procrustes
+from .diagnostics import reprojection_error  # noqa: F401
+
+
+# --------------------------------------------------------------------------- evaluate
+def evaluate(pred, gt, min_conf: float = 0.0, hands=HANDS) -> dict:
+    """Metrics for one sequence. Returns {side: {...}, "all": {...}}; means over frames (all hands pooled in "all").
+    Only frames where GT is valid AND the prediction has that hand (det_conf >= min_conf) are scored."""
+    if len(pred) != len(gt):
+        raise ValueError(f"length mismatch: pred {len(pred)} vs gt {len(gt)}; build both from the same frame list")
+    T = len(gt)
+    ids = np.asarray(gt.meta.get("frames", np.arange(T)), dtype=np.int64)
+    norm = PalmFrameNormalizer()
+    pred_local, gt_local = norm.transform_sequence(pred), norm.transform_sequence(gt)
+
+    per_frame: dict[str, dict[str, np.ndarray]] = {}
+    out: dict[str, dict] = {}
+    for side in hands:
+        n_gt = int(gt.valid(side).sum()) if side in gt.sides_present() else 0
+        if n_gt == 0:
+            continue
+        idx = np.array([i for i in range(T) if side in pred.frames[i] and side in gt.frames[i]
+                        and pred.frames[i][side].det_conf >= min_conf], dtype=int)
+        r = {"n_gt": n_gt, "n_matched": len(idx), "recall": len(idx) / n_gt}
+        gv = gt.valid(side)
+        r["n_extra"] = int(sum(1 for i in range(T) if side in pred.frames[i] and not gv[i]
+                               and pred.frames[i][side].det_conf >= min_conf))
+        out[side] = r
+        if len(idx) == 0:
+            continue
+        m = np.zeros(T, bool)
+        m[idx] = True
+        mask = m[:, None, None]
+        P = np.where(mask, pred.kp_raw(side), np.nan)
+        G = np.where(mask, gt.kp_raw(side), np.nan)
+        Pr, Gr = P - P[:, :1], G - G[:, :1]
+        pf = per_frame[side] = {}
+        pf["mpjpe_root"] = MM * np.linalg.norm(Pr[idx] - Gr[idx], axis=-1).mean(-1)
+        pf["pa_mpjpe"] = MM * np.array([np.linalg.norm(procrustes(Pr[i], Gr[i]) - Gr[i], axis=-1).mean() for i in idx])
+        Lp, Lg = pred_local[side][idx], gt_local[side][idx]
+        pf["mpjpe_local"] = MM * np.linalg.norm(Lp - Lg, axis=-1).mean(-1)
+
+        ap, okp = _accel(np.where(mask, Pr, np.nan), ids)
+        ag, _ = _accel(np.where(mask, Gr, np.nan), ids)
+        pf["accel_root"] = MM * np.linalg.norm(ap[okp] - ag[okp], axis=-1).mean(-1)
+        pf["accel_pred_root"] = MM * np.linalg.norm(ap[okp], axis=-1).mean(-1)
+        pf["accel_gt_root"] = MM * np.linalg.norm(ag[okp], axis=-1).mean(-1)
+        r["n_accel"] = int(okp.sum())
+
+        if isinstance(pred.frames[idx[0]][side], WiLoRDetection):
+            Pa = np.full_like(P, np.nan)
+            Pa[idx] = np.stack([_abs_joints(pred.frames[i][side]) for i in idx])
+            wp, wg = Pa[idx, 0], G[idx, 0]
+            pf["wrist_xyz"] = MM * np.linalg.norm(wp - wg, axis=-1)
+            pf["wrist_z"] = MM * np.abs(wp[:, 2] - wg[:, 2])
+            ok = (wp[:, 2] > 0) & (wg[:, 2] > 0)
+            if ok.any():
+                s = float(np.median(wg[ok, 2] / wp[ok, 2]))
+                pf["wrist_z_oracle"] = MM * np.abs(s * wp[ok, 2] - wg[ok, 2])
+                lr = np.log(wp[ok, 2] / wg[ok, 2])
+                r["oracle_scale"], r["z_logratio_std"] = s, float(lr.std())
+            aa, oka = _accel(Pa, ids)
+            ag2, _ = _accel(np.where(mask, G, np.nan), ids)
+            pf["accel_abs"] = MM * np.linalg.norm(aa[oka] - ag2[oka], axis=-1).mean(-1)
+        for k, v in pf.items():
+            r[k] = float(np.mean(v)) if len(v) else float("nan")
+
+    if per_frame:
+        pooled = {"n_gt": sum(out[s]["n_gt"] for s in out), "n_matched": sum(out[s]["n_matched"] for s in out)}
+        pooled["recall"] = pooled["n_matched"] / pooled["n_gt"]
+        pooled["n_extra"] = sum(out[s].get("n_extra", 0) for s in out)
+        pooled["n_accel"] = sum(out[s].get("n_accel", 0) for s in out)
+        keys = {k for pf in per_frame.values() for k in pf}
+        for k in keys:
+            v = np.concatenate([pf[k] for pf in per_frame.values() if k in pf])
+            pooled[k] = float(v.mean()) if len(v) else float("nan")
+        out["all"] = pooled
+    return out
