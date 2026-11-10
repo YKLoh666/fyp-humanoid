@@ -39,6 +39,38 @@ def test_identical_sequences_have_zero_error() -> None:
     assert reprojection_error(sequence)["n"] == 3
 
 
+def test_evaluate_reports_known_root_relative_error() -> None:
+    ground_truth = _sequence()
+    prediction = _sequence()
+    prediction.frames[0]["right"].kp[1, 0] += 0.01
+
+    result = evaluate(prediction, ground_truth)["right"]
+
+    assert result["n_matched"] == 3
+    np.testing.assert_allclose(result["mpjpe_root"], 10.0 / 63.0)
+
+
+def test_min_confidence_excludes_low_confidence_predictions() -> None:
+    ground_truth = _sequence()
+    prediction = _sequence()
+    prediction.frames[1]["right"].det_conf = 0.2
+
+    result = evaluate(prediction, ground_truth, min_conf=0.5)["right"]
+
+    assert result["n_gt"] == 3
+    assert result["n_matched"] == 2
+    np.testing.assert_allclose(result["recall"], 2 / 3)
+
+
+def test_evaluate_rejects_different_sequence_lengths() -> None:
+    prediction = _sequence()
+    ground_truth = _sequence()
+    ground_truth.frames.pop()
+
+    with np.testing.assert_raises_regex(ValueError, "length mismatch"):
+        evaluate(prediction, ground_truth)
+
+
 def test_sequence_round_trip_preserves_wilor_data(tmp_path) -> None:
     sequence = _sequence()
     path = tmp_path / "prediction"
