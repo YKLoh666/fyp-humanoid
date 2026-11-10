@@ -6,7 +6,7 @@ import numpy as np
 # Source: ARCTIC's scripts_data/crop_images.py (commit 7e3f736). The stored 2D joints and boxes are in
 # FULL-resolution pixels (about 2800x2000). Each allocentric image (views 1-8) was cut to a square centred
 # on the stored box (cx, cy, scale) with side 200*scale*LOOSE_FACTOR, then resized to CROP_SIZE x CROP_SIZE.
-# The egocentric view (0) is only resized by EGO_SCALE. Verify on your data with an overlay.
+# The egocentric view (0) is only resized by EGO_SCALE.
 CROP_SIZE = 1000
 LOOSE_FACTOR = 1.5
 EGO_SCALE = 0.3

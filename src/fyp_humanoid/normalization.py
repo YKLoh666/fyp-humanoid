@@ -55,15 +55,18 @@ class WiLoRNormalizer(HandNormalizer):
         return Rot.from_rotvec(np.asarray(det.global_orient).reshape(3)).inv().apply(rel)
 
     def fit(self, seq):
+        """Fit the canonical axes for each hand side. Returns self for chaining."""
         for side in seq.sides_present():
             Rs = [palm_axes(self.to_canonical(f[side])) for f in seq.frames if side in f]
             self.R0[side] = Rot.from_matrix(np.array(Rs)).mean().as_matrix()   # always det +1
         return self
 
     def state(self):
+        """JSON-serialisable fitted state, recorded in meta.json for auditing."""
         return {"R0": {side: R.tolist() for side, R in self.R0.items()}}
 
     def transform(self, det):
+        """Transform a WiLoRDetection to kp_local in the canonical frame."""
         if det.side not in self.R0:
             raise RuntimeError(f"call fit() first (no R0 for {det.side})")
         return self.to_canonical(det) @ self.R0[det.side]

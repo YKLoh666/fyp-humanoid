@@ -54,9 +54,7 @@ frame-aligned predictions, and evaluates them against ARCTIC ground truth.
 └── uv.lock                   Locked development environment
 ```
 
-The old `hand/` package and root `main.ipynb` are legacy paths being removed as
-part of the package reorganization. New code belongs under `src/`, and new
-repeatable workflows belong under `scripts/`.
+Code belongs under `src/`, and repeatable workflows belong under `scripts/`.
 
 ## How the pieces fit together
 
