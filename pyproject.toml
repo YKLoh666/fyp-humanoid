@@ -19,6 +19,7 @@ dependencies = [
     "xformers",
     "ipykernel",
     "matplotlib",
+    "plotly",
     "loguru>=0.7.3",
 ]
 

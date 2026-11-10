@@ -39,6 +39,20 @@ def test_identical_sequences_have_zero_error() -> None:
     assert reprojection_error(sequence)["n"] == 3
 
 
+def test_camera_metrics_require_calibrated_camera_space() -> None:
+    sequence = _sequence()
+
+    raw_result = evaluate(sequence, sequence)["right"]
+    assert "wrist_z_camera" not in raw_result
+    assert "wrist_z_virtual" in raw_result
+
+    sequence.meta["camera_space"] = "calibrated"
+    calibrated_result = evaluate(sequence, sequence)["right"]
+    assert calibrated_result["mpjpe_camera"] == 0.0
+    assert calibrated_result["wrist_xyz_camera"] == 0.0
+    assert calibrated_result["wrist_z_camera"] == 0.0
+
+
 def test_evaluate_reports_known_root_relative_error() -> None:
     ground_truth = _sequence()
     prediction = _sequence()

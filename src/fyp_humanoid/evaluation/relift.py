@@ -36,4 +36,7 @@ def relift_cam_t(seq, f_true, c_true=None):
             cam_t = np.array([xy[0], xy[1], z]) - d.kp[0].astype(np.float64)
             new[side] = dataclasses.replace(d, cam_t=cam_t.astype(np.float32), focal=float(f_true[i]))
         frames.append(new)
-    return type(seq)(seq.backend + "+relift", seq.fps, seq.size, frames, dict(seq.meta))
+    meta = dict(seq.meta)
+    meta["camera_space"] = "calibrated"
+    meta["camera_space_focal"] = "provided"
+    return type(seq)(seq.backend + "+relift", seq.fps, seq.size, frames, meta)

@@ -4,24 +4,28 @@ import numpy as np
 
 from ..core import HANDS
 from ..detection import WiLoRDetection
-from ..normalization import PalmFrameNormalizer
 
 MM = 1000.0
 
-from .core import _abs_joints, _accel, procrustes
+from .core import _abs_joints, _accel
 from .diagnostics import reprojection_error  # noqa: F401
 
 
 # --------------------------------------------------------------------------- evaluate
 def evaluate(pred, gt, min_conf: float = 0.0, hands=HANDS) -> dict:
-    """Metrics for one sequence. Returns {side: {...}, "all": {...}}; means over frames (all hands pooled in "all").
-    Only frames where GT is valid AND the prediction has that hand (det_conf >= min_conf) are scored."""
+    """Evaluate the focused project scoreboard on aligned hand sequences.
+
+    The result contains detection recall, root-relative pose MPJPE, and temporal
+    acceleration error. Camera-space metrics are included only when ``pred`` is
+    explicitly marked as calibrated camera-space data, as done by
+    :func:`relift_cam_t`. Raw WiLoR outputs receive virtual-camera diagnostics
+    instead and must not be interpreted as metric depth.
+    """
     if len(pred) != len(gt):
         raise ValueError(f"length mismatch: pred {len(pred)} vs gt {len(gt)}; build both from the same frame list")
     T = len(gt)
     ids = np.asarray(gt.meta.get("frames", np.arange(T)), dtype=np.int64)
-    norm = PalmFrameNormalizer()
-    pred_local, gt_local = norm.transform_sequence(pred), norm.transform_sequence(gt)
+    calibrated_camera = pred.meta.get("camera_space") == "calibrated"
 
     per_frame: dict[str, dict[str, np.ndarray]] = {}
     out: dict[str, dict] = {}
@@ -46,9 +50,6 @@ def evaluate(pred, gt, min_conf: float = 0.0, hands=HANDS) -> dict:
         Pr, Gr = P - P[:, :1], G - G[:, :1]
         pf = per_frame[side] = {}
         pf["mpjpe_root"] = MM * np.linalg.norm(Pr[idx] - Gr[idx], axis=-1).mean(-1)
-        pf["pa_mpjpe"] = MM * np.array([np.linalg.norm(procrustes(Pr[i], Gr[i]) - Gr[i], axis=-1).mean() for i in idx])
-        Lp, Lg = pred_local[side][idx], gt_local[side][idx]
-        pf["mpjpe_local"] = MM * np.linalg.norm(Lp - Lg, axis=-1).mean(-1)
 
         ap, okp = _accel(np.where(mask, Pr, np.nan), ids)
         ag, _ = _accel(np.where(mask, Gr, np.nan), ids)
@@ -61,17 +62,19 @@ def evaluate(pred, gt, min_conf: float = 0.0, hands=HANDS) -> dict:
             Pa = np.full_like(P, np.nan)
             Pa[idx] = np.stack([_abs_joints(pred.frames[i][side]) for i in idx])
             wp, wg = Pa[idx, 0], G[idx, 0]
-            pf["wrist_xyz"] = MM * np.linalg.norm(wp - wg, axis=-1)
-            pf["wrist_z"] = MM * np.abs(wp[:, 2] - wg[:, 2])
-            ok = (wp[:, 2] > 0) & (wg[:, 2] > 0)
-            if ok.any():
-                s = float(np.median(wg[ok, 2] / wp[ok, 2]))
-                pf["wrist_z_oracle"] = MM * np.abs(s * wp[ok, 2] - wg[ok, 2])
-                lr = np.log(wp[ok, 2] / wg[ok, 2])
-                r["oracle_scale"], r["z_logratio_std"] = s, float(lr.std())
-            aa, oka = _accel(Pa, ids)
-            ag2, _ = _accel(np.where(mask, G, np.nan), ids)
-            pf["accel_abs"] = MM * np.linalg.norm(aa[oka] - ag2[oka], axis=-1).mean(-1)
+            if calibrated_camera:
+                pf["mpjpe_camera"] = MM * np.linalg.norm(Pa[idx] - G[idx], axis=-1).mean(-1)
+                pf["wrist_xyz_camera"] = MM * np.linalg.norm(wp - wg, axis=-1)
+                pf["wrist_z_camera"] = MM * np.abs(wp[:, 2] - wg[:, 2])
+                aa, oka = _accel(Pa, ids)
+                ag2, _ = _accel(np.where(mask, G, np.nan), ids)
+                pf["accel_camera"] = MM * np.linalg.norm(aa[oka] - ag2[oka], axis=-1).mean(-1)
+                r["n_accel_camera"] = int(oka.sum())
+            else:
+                pf["wrist_z_virtual"] = MM * np.abs(wp[:, 2] - wg[:, 2])
+                ok = (wp[:, 2] > 0) & (wg[:, 2] > 0)
+                if ok.any():
+                    r["z_logratio_std"] = float(np.log(wp[ok, 2] / wg[ok, 2]).std())
         for k, v in pf.items():
             r[k] = float(np.mean(v)) if len(v) else float("nan")
 
@@ -80,6 +83,7 @@ def evaluate(pred, gt, min_conf: float = 0.0, hands=HANDS) -> dict:
         pooled["recall"] = pooled["n_matched"] / pooled["n_gt"]
         pooled["n_extra"] = sum(out[s].get("n_extra", 0) for s in out)
         pooled["n_accel"] = sum(out[s].get("n_accel", 0) for s in out)
+        pooled["n_accel_camera"] = sum(out[s].get("n_accel_camera", 0) for s in out)
         keys = {k for pf in per_frame.values() for k in pf}
         for k in keys:
             v = np.concatenate([pf[k] for pf in per_frame.values() if k in pf])
