@@ -2034,7 +2034,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--frame-stride", type=_positive_int, default=1)
     parser.add_argument("--max-frames", type=_positive_int, default=None)
     parser.add_argument("--keep-global-orient", action="store_true")
-    parser.add_argument("--calibration", choices=("neutral", "none"), default="neutral")
+    parser.add_argument(
+        "--calibration",
+        choices=("neutral", "none"),
+        default="none",
+        help="none: palm-landmark alignment inside the retargeter. neutral: older fit of neutral-pose fingertips to the open Dex5.",
+    )
     parser.add_argument("--retarget-scale", type=_positive_float, default=None)
     parser.add_argument("--retarget-steps", type=_positive_int, default=200)
     parser.add_argument("--retarget-lr", type=_positive_float, default=0.04)

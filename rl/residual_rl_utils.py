@@ -207,7 +207,7 @@ def load_or_retarget_frames(
     frame_stride: int = 1,
     max_frames: int | None = None,
     keep_global_orient: bool = False,
-    calibration: str = "neutral",
+    calibration: str = "none",
     retarget_scale: float | None = None,
     retarget_steps: int = 200,
     retarget_lr: float = 0.04,

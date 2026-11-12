@@ -9,7 +9,8 @@ retargeting:
   frame_stride: 1
   max_frames: null
   keep_global_orient: false
-  calibration: neutral
+  # none = palm-landmark alignment in the retargeter; neutral = older fingertip fit.
+  calibration: none
   retarget_steps: 200
   retarget_lr: 0.04
   smooth_weight: 0.001

@@ -709,11 +709,45 @@ The Dex5 retargeting entry point is
 `retargeter/dex5_retargeting.py`. It implements this path:
 
 ```text
-Human MANO mesh or vertices
-  -> palm pose and five fingertip positions
-  -> morphology-aware fingertip optimizer using the uploaded Dex5 URDF
-  -> 16-element Dex5 q_ref
+Human MANO vertices (778 x 3, any position / orientation / hand size)
+  -> five fingertip points and five rigid palm landmarks (thumb base + knuckles)
+  -> similarity fit of the palm landmarks onto the Dex5 thumb/finger base joints
+     (gives the rotation, translation and human-to-robot scale)
+  -> fingertip targets in the Dex5 base frame
+  -> bounded optimiser over the Dex5 URDF forward kinematics
+  -> 16-element Dex5 q_ref, plus the Dex5 base pose that overlays the human palm
 ```
+
+Robot quantities are expressed in the URDF root link `base_link00`: fingers
+point along +y, the index finger is on the +x side, and the palm faces +z on
+the right hand (-z on the left hand). The Dex5 fingertip is the end of the last
+phalanx, measured from the tip-link mesh, not the origin of the last joint.
+
+`RetargetingResult` also reports `tip_errors` (metres per finger), `scale`,
+`alignment_rmse`, `human_to_robot` (4x4, maps any MANO point into the Dex5 base
+frame) and `robot_base_pose` (pose of the Dex5 base in the MANO/world frame).
+
+### Checking the retargeter
+
+```powershell
+D:/Python313/python.exe -m retargeter.verify_dex5_retargeting `
+  --oakink-hand "D:\OakInk\hand_param.pkl" --mano-root "D:\MANO" `
+  --snapshot output\retarget_overlay.png
+```
+
+The script prints PASS/FAIL for: forward kinematics against MuJoCo, a
+round-trip from known joint angles, invariance to moving/rotating/resizing the
+human hand, the palm fit and per-finger error for the given hand, and the
+flat-hand/fist behaviour. `--viewer` opens MuJoCo with the human hand (blue),
+the fingertip targets (red) and the Dex5 fingertips (green) in one scene. Use
+`--mano-obj <file.obj>` for a MANO vertex OBJ and `--side left` for the left
+hand. Add `--oakink-dir <folder> --limit 200` to retarget many OakInk grasps and
+print the error distribution with the best, median and worst grasp. Unit tests: `python -m unittest tests.test_dex5_retargeting`.
+
+Fingertip errors of several millimetres on a real grasp are expected: the Dex5
+fingers are all the same length and can only spread by 22 degrees, so targets
+of the short human little finger and of converging curled fingers are not
+always reachable.
 
 The Dex5 URDFs are stored at:
 

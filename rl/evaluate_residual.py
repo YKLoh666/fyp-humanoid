@@ -74,9 +74,32 @@ def _parse_args() -> argparse.Namespace:
         help="Override episode randomization: none, friction, mass, or friction,mass.",
     )
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument(
+        "--q-ref-path",
+        type=Path,
+        default=None,
+        help="Use this q_ref sequence (.npy) instead of the one saved with the experiment.",
+    )
+    parser.add_argument(
+        "--oakink-hand",
+        type=Path,
+        default=None,
+        help="Retarget this OakInk hand_param.pkl again with the current retargeter (needs --mano-root).",
+    )
+    parser.add_argument("--mano-root", type=Path, default=None)
+    parser.add_argument(
+        "--calibration",
+        choices=("none", "neutral"),
+        default="none",
+        help="Used with --oakink-hand. 'none' uses the retargeter's palm alignment.",
+    )
     parser.add_argument("--viewer", action="store_true")
     parser.add_argument("--save-episodes", action="store_true")
     args = parser.parse_args()
+    if (args.oakink_hand is None) != (args.mano_root is None):
+        parser.error("--oakink-hand and --mano-root must be given together")
+    if args.oakink_hand is not None and args.q_ref_path is not None:
+        parser.error("Use either --q-ref-path or --oakink-hand, not both")
     if args.viewer and len(args.seeds) != 1:
         parser.error("--viewer requires exactly one evaluation seed")
     if args.viewer and args.controller == "both":
@@ -274,19 +297,33 @@ def main() -> int:
             environment_config,
             randomization=args.randomization_modes,
         )
-    q_ref_path = _resolve_saved_path(payload["q_ref"]["path"], args.experiment_dir)
-    frames, _, urdf_path = load_or_retarget_frames(
-        q_ref_path=q_ref_path,
-        oakink_hand=None,
-        mano_root=None,
-        urdf_path=environment_config.scene_config.urdf_path,
-    )
+    output_dir = args.output_dir or args.experiment_dir / "evaluation"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if args.oakink_hand is not None:
+        # Retarget again with the current retargeter instead of the saved q_ref.
+        frames, _, urdf_path = load_or_retarget_frames(
+            q_ref_path=None,
+            oakink_hand=args.oakink_hand,
+            mano_root=args.mano_root,
+            urdf_path=environment_config.scene_config.urdf_path,
+            calibration=args.calibration,
+        )
+        new_q_ref_path = output_dir / "q_ref_sequence.npy"
+        np.save(new_q_ref_path, np.stack([frame.q_ref for frame in frames]))
+        np.save(output_dir / "retarget_losses.npy", np.asarray([frame.loss for frame in frames]))
+        print(f"Retargeted q_ref ({args.calibration} calibration): {new_q_ref_path}")
+    else:
+        q_ref_path = args.q_ref_path or _resolve_saved_path(payload["q_ref"]["path"], args.experiment_dir)
+        frames, _, urdf_path = load_or_retarget_frames(
+            q_ref_path=q_ref_path,
+            oakink_hand=None,
+            mano_root=None,
+            urdf_path=environment_config.scene_config.urdf_path,
+        )
     environment_config = replace(
         environment_config,
         scene_config=replace(environment_config.scene_config, urdf_path=urdf_path),
     )
-    output_dir = args.output_dir or args.experiment_dir / "evaluation"
-    output_dir.mkdir(parents=True, exist_ok=True)
     model: SAC | None = None
     normalizer: VecNormalize | None = None
     if args.controller in {"residual_rl", "both"}:

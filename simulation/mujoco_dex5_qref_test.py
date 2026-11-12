@@ -147,7 +147,7 @@ def make_q_ref(args: argparse.Namespace, urdf_path: Path, q_ref_value: str | Non
 
     retargeter = Dex5Retargeter(urdf_path)
     if args.mano_obj is None:
-        human_state = _synthetic_human_state()
+        human_state = _synthetic_human_state(retargeter.kinematics.side)
     else:
         human_state = extract_human_hand_state_from_mano_vertices(load_mano_obj_vertices(args.mano_obj))
     return retargeter.retarget(human_state, steps=args.steps).q_ref

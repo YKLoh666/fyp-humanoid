@@ -301,9 +301,17 @@ def extract_oakink_mano_frames(
 def load_mano_model(
     mano_root: str | Path,
     side: str = "right",
+    *,
+    flat_hand_mean: bool = True,
 ):
     """
     Load MANO using smplx, with manopth as a fallback.
+
+    flat_hand_mean must match the convention the pose parameters were
+    fitted with. OakInk poses are relative to the flat hand
+    (manotorch default, flat_hand_mean=True). Loading them with
+    flat_hand_mean=False adds the MANO mean pose on top and closes the
+    hand into a fist.
 
     Expected MANO model directory structure is typically something like:
 
@@ -357,7 +365,7 @@ def load_mano_model(
                 mano = smplx.MANO(
                     model_path=str(smplx_model_root),
                     use_pca=False,
-                    flat_hand_mean=False,
+                    flat_hand_mean=flat_hand_mean,
                     is_rhand=side.lower() == "right",
                     batch_size=1,
                 )
@@ -366,7 +374,7 @@ def load_mano_model(
                     model_path=str(smplx_model_root),
                     model_type="mano",
                     use_pca=False,
-                    flat_hand_mean=False,
+                    flat_hand_mean=flat_hand_mean,
                     is_rhand=side.lower() == "right",
                     batch_size=1,
                 )
@@ -394,7 +402,7 @@ def load_mano_model(
         mano_root=str(mano_root),
         use_pca=False,
         ncomps=45,
-        flat_hand_mean=False,
+        flat_hand_mean=flat_hand_mean,
         side=side.lower(),
     )
     return mano, "manopth"
@@ -522,8 +530,9 @@ def generate_mano_vertices(
 
     pose_axis_angle = oakink_pose_to_axis_angle(pose)
     if not use_global_orient:
+        # pose_axis_angle has shape (16, 3): row 0 is the wrist rotation.
         pose_axis_angle = pose_axis_angle.copy()
-        pose_axis_angle[:3] = 0.0
+        pose_axis_angle[0] = 0.0
 
     # manopth expects:
     #
@@ -553,22 +562,19 @@ def generate_mano_vertices(
                 hand_pose=pose_tensor[:, 3:],
             )
             vertices = output.vertices
+            wrist = output.joints[:, 0]
         else:
             output = mano(
                 th_pose_coeffs=pose_tensor,
                 th_betas=shape_tensor,
             )
-            vertices = output[0]
+            # manopth returns millimetres.
+            vertices = output[0] / 1000.0
+            wrist = output[1][:, 0] / 1000.0
 
-    # manopth usually returns:
-    #
-    # verts:
-    #   [B, 778, 3]
-    #
-    # joints:
-    #   [B, 21, 3]
-
-    vertices = vertices[0].detach().cpu().numpy()
+    # OakInk stores tsl as the wrist position (manotorch center_idx=0):
+    # the mesh is centred on the wrist joint before tsl is added.
+    vertices = (vertices - wrist[:, None, :])[0].detach().cpu().numpy()
 
     if vertices.shape != (778, 3):
         raise ValueError(
@@ -703,10 +709,8 @@ def main() -> None:
     parser.add_argument(
         "--urdf",
         type=Path,
-        default=Path(
-            "assets/robots/Dex5-1P/R/Dex5-URDF-R.urdf"
-        ),
-        help="Dex5 URDF path",
+        default=None,
+        help="Dex5 URDF path. Defaults to the Dex5 URDF matching --side.",
     )
 
     parser.add_argument(
@@ -788,6 +792,12 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    if args.urdf is None:
+        side_letter = "R" if args.side == "right" else "L"
+        args.urdf = Path(
+            f"assets/robots/Dex5-1P/{side_letter}/Dex5-URDF-{side_letter}.urdf"
+        )
 
     # ---------------------------------------------------------------
     # 1. Load OakInk
@@ -1026,6 +1036,20 @@ def main() -> None:
     print()
     print("Retargeting loss:")
     print(f"  {result.loss:.10f}")
+
+    print()
+    print("Human-to-Dex5 scale:")
+    print(f"  {result.scale:.4f}")
+    print("Palm alignment RMSE:")
+    print(f"  {result.alignment_rmse * 1000.0:.2f} mm")
+    print("Dex5 base pose in the MANO/world frame:")
+    print(
+        np.array2string(
+            result.robot_base_pose,
+            precision=5,
+            separator=", ",
+        )
+    )
 
     # ---------------------------------------------------------------
     # 9. Compare fingertips

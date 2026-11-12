@@ -142,7 +142,7 @@ def main() -> int:
         frame_stride=int(retargeting.get("frame_stride", 1)),
         max_frames=retargeting.get("max_frames"),
         keep_global_orient=bool(retargeting.get("keep_global_orient", False)),
-        calibration=retargeting.get("calibration", "neutral"),
+        calibration=retargeting.get("calibration", "none"),
         retarget_scale=retargeting.get("retarget_scale"),
         retarget_steps=int(retargeting.get("retarget_steps", 200)),
         retarget_lr=float(retargeting.get("retarget_lr", 0.04)),
