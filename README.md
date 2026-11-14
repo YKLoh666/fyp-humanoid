@@ -38,6 +38,7 @@ frame-aligned predictions, and evaluates them against ARCTIC ground truth.
 ├── scripts/                   Reproducible command-line workflows
 │   ├── inspect_arctic.py      List ARCTIC sequences and metadata
 │   ├── run_wilor.py           Run WiLoR and save a prediction cache
+│   ├── export_pose.py         Export a model-independent pose demonstration
 │   ├── evaluate_sequence.py  Evaluate one prediction cache
 │   └── evaluate_all.py        Evaluate multiple caches and summarize them
 ├── tests/                     Focused unit tests
@@ -132,6 +133,41 @@ uv run python scripts/run_wilor.py \
 
 Useful options for `run_wilor.py` are `--confidence`, `--device`, and
 `--mirrored`.
+
+Export a pose-only demonstration for another project:
+
+```bash
+uv run python scripts/export_pose.py \
+  runs/s02_laptop_use_02_view0_wilor \
+  demonstrations/s02_laptop_use_02 \
+  --normalizer wilor
+```
+
+The export contains `pose.npz` and `meta.json`. It is independent of WiLoR
+and contains local 3D hand poses, validity masks, confidence, frame IDs, and
+timestamps. The consumer does not need this repository or its model weights.
+
+Each saved cache contains the raw WiLoR keypoints, 2D keypoints, bounding
+boxes, confidence values, WiLoR camera parameters, normalized local keypoints,
+and Phase 1 runtime arrays in `sequence.npz`:
+
+```text
+frame_id        source frame identifier
+timestamp_s     frame timestamp derived from the source FPS
+inference_ms    backend inference time for each decoded frame
+```
+
+`meta.json` records the expected, decoded, and dropped frame counts, together
+with mean, p50, p95, and maximum inference time. The command prints this
+summary after saving the cache.
+
+To validate the Phase 1 baseline manually, run the same input twice with the
+same model and options, then check that the caches have matching
+`frame_id`/`timestamp_s` arrays and comparable inference summaries. Inspect
+`meta.json` for `dropped_frames`, and use `sequence.npz` to verify that
+`inference_ms` has one value per decoded frame. Compare the resulting cache
+with `evaluate_sequence.py`; this establishes the raw WiLoR pose, depth, and
+latency baseline before adding asynchronous depth correction or smoothing.
 
 Evaluate one cache:
 

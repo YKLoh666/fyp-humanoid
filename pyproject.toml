@@ -21,6 +21,9 @@ dependencies = [
     "matplotlib",
     "plotly",
     "loguru>=0.7.3",
+    "setuptools<81",
+    "wheel>=0.48.0",
+    "ninja>=1.13.2",
 ]
 
 [dependency-groups]

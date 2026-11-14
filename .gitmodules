@@ -1,3 +1,6 @@
 [submodule "arctic"]
 	path = third_party/arctic
 	url = https://github.com/zc-alexfan/arctic
+[submodule "monst3r"]
+	path = third_party/monst3r
+	url = https://github.com/Junyi42/monst3r

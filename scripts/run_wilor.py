@@ -43,6 +43,7 @@ def main() -> None:
     normalizer = WiLoRNormalizer().fit(sequence)
     sequence.save(args.output, normalizer=normalizer)
     print(f"saved {len(sequence)} frames to {args.output}")
+    print(json.dumps(sequence.timing_summary(), indent=2))
 
 
 if __name__ == "__main__":
