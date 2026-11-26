@@ -349,12 +349,69 @@ def _add_floor_and_bottle(root: ET.Element, config: SceneConfig) -> None:
         )
 
 
+# MuJoCo defaults for geoms that do not set these attributes.
+_DEFAULT_SOLREF = (0.02, 1.0)
+_DEFAULT_SOLIMP = (0.9, 0.95, 0.001, 0.5, 2.0)
+
+
+def _geom_vector(geom: ET.Element, name: str, default: tuple[float, ...]) -> tuple[float, ...]:
+    """Read a geom attribute, filling missing trailing values from the default."""
+    values = [float(part) for part in geom.attrib.get(name, "").split()]
+    return tuple(values) + tuple(default[len(values):])
+
+
+def _mixed_pair_attributes(
+    hand_geom: ET.Element,
+    bottle_geom: ET.Element,
+    sliding_friction: float,
+) -> dict[str, str]:
+    """Contact parameters MuJoCo would compute for this geom pair, with new sliding friction.
+
+    An explicit ``<pair>`` replaces every automatically mixed contact parameter,
+    not only friction. To change the sliding friction alone, the other values
+    are reproduced here with MuJoCo's own mixing rules for two geoms of equal
+    priority and equal solmix: the larger condim, margin and gap, the larger
+    torsional and rolling friction, and the average solref and solimp.
+
+    A pair lists five friction values (two sliding, torsional, two rolling); a
+    geom lists three (sliding, torsional, rolling).
+    """
+    hand_friction = _geom_vector(hand_geom, "friction", (1.0, 0.005, 0.0001))
+    bottle_friction = _geom_vector(bottle_geom, "friction", (1.0, 0.005, 0.0001))
+    torsional = max(hand_friction[1], bottle_friction[1])
+    rolling = max(hand_friction[2], bottle_friction[2])
+    hand_solref = _geom_vector(hand_geom, "solref", _DEFAULT_SOLREF)
+    bottle_solref = _geom_vector(bottle_geom, "solref", _DEFAULT_SOLREF)
+    if hand_solref[0] > 0 and bottle_solref[0] > 0:
+        solref = tuple(0.5 * (first + second) for first, second in zip(hand_solref, bottle_solref))
+    else:
+        solref = tuple(min(first, second) for first, second in zip(hand_solref, bottle_solref))
+    solimp = tuple(
+        0.5 * (first + second)
+        for first, second in zip(
+            _geom_vector(hand_geom, "solimp", _DEFAULT_SOLIMP),
+            _geom_vector(bottle_geom, "solimp", _DEFAULT_SOLIMP),
+        )
+    )
+    return {
+        "condim": str(max(int(hand_geom.attrib.get("condim", "3")), int(bottle_geom.attrib.get("condim", "3")))),
+        "friction": _format_vector((sliding_friction, sliding_friction, torsional, rolling, rolling)),
+        "solref": _format_vector(solref),
+        "solimp": _format_vector(solimp),
+        "margin": str(max(float(hand_geom.attrib.get("margin", "0")), float(bottle_geom.attrib.get("margin", "0")))),
+        "gap": str(max(float(hand_geom.attrib.get("gap", "0")), float(bottle_geom.attrib.get("gap", "0")))),
+    }
+
+
 def _add_hand_bottle_contact_pairs(root: ET.Element, config: SceneConfig) -> None:
-    """Override only finger/palm-to-bottle sliding friction when requested.
+    """Override only the hand-to-bottle sliding friction when requested.
 
     The default scene friction still applies to the floor, initialization
     support, and all other contact classes. Explicit contact pairs let a trial
     vary the physical grasp interface without changing those environment terms.
+    Every Dex5 collision geom is covered, fingers and palm alike, and all other
+    contact parameters match the automatic ones (see ``_mixed_pair_attributes``),
+    so an override equal to the scene friction reproduces the fixed scene.
     """
 
     if config.sliding_friction is None:
@@ -362,33 +419,22 @@ def _add_hand_bottle_contact_pairs(root: ET.Element, config: SceneConfig) -> Non
     contact = root.find("contact")
     if contact is None:
         contact = ET.SubElement(root, "contact")
-    friction = _format_vector(
-        (
-            config.sliding_friction,
-            config.friction[1],
-            config.friction[2],
-        )
-    )
-    hand_geoms = [
-        geom.attrib["name"]
-        for body in root.findall(".//body")
-        if body.attrib.get("name", "").startswith("Link_")
-        for geom in body.findall("geom")
-        if geom.attrib.get("name", "").startswith("dex5_collision_")
-    ]
-    bottle_geoms = ("bottle_body", "bottle_shoulder", "bottle_neck", "bottle_cap")
+    geoms_by_name = {geom.attrib["name"]: geom for geom in root.iter("geom") if "name" in geom.attrib}
+    hand_geoms = [geom for name, geom in geoms_by_name.items() if name.startswith("dex5_collision_")]
+    bottle_names = ("bottle_body", "bottle_shoulder", "bottle_neck", "bottle_cap")
     if not hand_geoms:
         raise ValueError("No named Dex5 collision geoms found for friction override")
     for hand_geom in hand_geoms:
-        for bottle_geom in bottle_geoms:
+        for bottle_name in bottle_names:
+            attributes = _mixed_pair_attributes(hand_geom, geoms_by_name[bottle_name], config.sliding_friction)
             ET.SubElement(
                 contact,
                 "pair",
                 {
-                    "name": f"friction_{hand_geom}_{bottle_geom}",
-                    "geom1": hand_geom,
-                    "geom2": bottle_geom,
-                    "friction": friction,
+                    "name": f"friction_{hand_geom.attrib['name']}_{bottle_name}",
+                    "geom1": hand_geom.attrib["name"],
+                    "geom2": bottle_name,
+                    **attributes,
                 },
             )
 

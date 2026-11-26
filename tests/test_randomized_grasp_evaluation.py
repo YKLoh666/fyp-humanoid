@@ -138,20 +138,52 @@ class RandomizedGraspEvaluationTests(unittest.TestCase):
             }
             masses = [float(scene.model.body_mass[body_id]) for body_id in bottle_body_ids]
             self.assertAlmostEqual(sum(masses), 0.09, places=6)
-            self.assertEqual(scene.model.npair, 80)
-            friction_values = [
-                float(scene.model.pair_friction[index, 0])
-                for index in range(scene.model.npair)
-            ]
-            self.assertTrue(all(value == 0.55 for value in friction_values))
-            self.assertTrue(
-                np.allclose(
-                    scene.model.pair_friction[:, 1:3],
-                    [0.02, 0.001],
-                )
+            # 21 Dex5 collision geoms (palm + 20 finger links) x 4 bottle geoms.
+            self.assertEqual(scene.model.npair, 84)
+            # Pair friction is [sliding, sliding, torsional, rolling, rolling]:
+            # both sliding directions take the override, the rest stay at the
+            # scene values.
+            np.testing.assert_allclose(
+                scene.model.pair_friction,
+                np.tile([0.55, 0.55, 0.02, 0.001, 0.001], (scene.model.npair, 1)),
+            )
+            # Everything else matches what MuJoCo mixes for these geoms.
+            self.assertTrue(np.all(scene.model.pair_dim == 4))
+            np.testing.assert_allclose(scene.model.pair_solref, np.tile([0.012, 1.0], (scene.model.npair, 1)))
+            np.testing.assert_allclose(
+                scene.model.pair_solimp,
+                np.tile([0.925, 0.97, 0.001, 0.5, 2.0], (scene.model.npair, 1)),
             )
             self.assertEqual(scene.config.bottle_position, (0.01, 0.035, 0.01))
             self.assertEqual(scene.config.hand_position, (-0.080, 0.005, 0.018))
+
+    def test_friction_override_at_scene_value_reproduces_fixed_physics(self) -> None:
+        """Randomization must change friction only: pinned to nominal it is the fixed scene."""
+        grasp = np.array(
+            [0.17, 1.41, 0.83, 1.37, 0.04, 0.51, 0.66, -0.10, 0.42, 0.80, 0.16, 0.29, 0.93, 0.38, 0.0, 1.13],
+            dtype=np.float32,
+        )
+
+        def rollout(sliding_friction: float | None) -> tuple[np.ndarray, int]:
+            config = SceneConfig(sliding_friction=sliding_friction)
+            with Dex5PhysicsScene.create(config) as scene:
+                scene.reset(np.zeros(16, dtype=np.float32))
+                contact_steps = 0
+                for step in range(700):
+                    scene.apply_pd_control(grasp * min(1.0, step / 500.0), kp=8.0, kd=0.3)
+                    scene.step()
+                    contact_steps += scene.contact_metrics().contact_count > 0
+                return scene.data.qpos.copy(), contact_steps
+
+        nominal = SceneConfig().friction[0]
+        fixed_qpos, fixed_contacts = rollout(None)
+        pinned_qpos, pinned_contacts = rollout(nominal)
+        self.assertGreater(fixed_contacts, 50, "the rollout must actually touch the bottle")
+        self.assertEqual(fixed_contacts, pinned_contacts)
+        np.testing.assert_array_equal(pinned_qpos, fixed_qpos)
+        # A different friction value must change the outcome.
+        slippery_qpos, _ = rollout(0.2)
+        self.assertGreater(float(np.max(np.abs(slippery_qpos - fixed_qpos))), 1e-6)
 
     def test_batch_uses_fresh_configs_and_writes_aggregate_outputs(self) -> None:
         specs = sample_randomized_trial_specs(

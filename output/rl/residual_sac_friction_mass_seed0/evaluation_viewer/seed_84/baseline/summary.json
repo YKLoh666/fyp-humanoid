@@ -1,0 +1,27 @@
+{
+  "controller": "baseline",
+  "episodes": 1,
+  "failure_reasons": {
+    "LIFT_AND_STABLE_HOLD_COMPLETED": 1
+  },
+  "failures": 0,
+  "means": {
+    "maximum_lift_height": 0.1114546522478904,
+    "maximum_object_velocity": 0.15488244200194168,
+    "maximum_residual": 0.0,
+    "maximum_torque": 0.1,
+    "maximum_tracking_error": 1.079307790309104,
+    "mean_residual": 0.0,
+    "mean_torque": 0.055249065560905405,
+    "mean_tracking_error": 1.0029318696488527,
+    "object_displacement": 0.11256324668013372,
+    "stable_hold_time": 5.0,
+    "total_reward": -615.2772752385865
+  },
+  "q_ref_sha256": "019b587e40ec8456ead1c4b4b225d362c32d09a47d9aea8c5ffac3867ac68188",
+  "success_rate": 1.0,
+  "successes": 1,
+  "test_seeds": [
+    84
+  ]
+}

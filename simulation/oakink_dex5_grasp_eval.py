@@ -2115,10 +2115,10 @@ def _parse_args() -> argparse.Namespace:
         default="none",
         help="Comma-separated physical parameters to randomize: none, friction, mass, or friction,mass.",
     )
-    parser.add_argument("--friction-min", type=_positive_float, default=0.5)
+    parser.add_argument("--friction-min", type=_positive_float, default=0.3)
     parser.add_argument("--friction-max", type=_positive_float, default=1.2)
     parser.add_argument("--mass-min", type=_positive_float, default=0.05)
-    parser.add_argument("--mass-max", type=_positive_float, default=0.10)
+    parser.add_argument("--mass-max", type=_positive_float, default=0.20)
     parser.add_argument(
         "--friction-bins",
         type=lambda value: _parse_bin_edges(value, name="friction"),

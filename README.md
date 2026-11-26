@@ -164,9 +164,19 @@ values are required.
 
 The slip result is explicitly a simulation-level indicator, not a claim of a
 physical tactile slip sensor. While finger-object contact exists, `slip_score`
-is the maximum normalized value of object linear speed, angular speed, maximum
-finger friction ratio, and displacement since sensor reset. Configurable CLI
-thresholds are:
+is the maximum normalized value of four quantities:
+
+- object linear speed relative to the hand base,
+- object angular speed relative to the hand base,
+- displacement of the object in the hand-base frame since sensor reset,
+- the used fraction of the friction limit, `sum(Ft) / sum(mu * Fn)` over all
+  finger contacts.
+
+Motion is measured relative to the hand (`dex5_base`), so an object that is
+lifted together with the hand is not reported as slipping. The same relative
+values fill the object velocity and displacement entries of the 14 global
+tactile values; the separate 14-value object state stays in the world frame.
+Configurable CLI thresholds are:
 
 - `--slip-speed-threshold`
 - `--slip-angular-speed-threshold`
@@ -749,6 +759,30 @@ fingers are all the same length and can only spread by 22 degrees, so targets
 of the short human little finger and of converging curled fingers are not
 always reachable.
 
+### Retargeting a 21-keypoint sequence
+
+`retargeter/keypoints_to_dex5.py` retargets a `pose.npz` hand pose sequence
+(`<side>_pose_local` with shape `(T, 21, 3)` in metres, OpenPose/MediaPipe joint
+order, plus `<side>_valid`) for one or both hands:
+
+```powershell
+D:/Python313/python.exe -m retargeter.keypoints_to_dex5 `
+  --pose "D:\download\s02_phone_use_01_view0\pose.npz" `
+  --output-dir output\keypoints\s02_phone_use_01_view0
+```
+
+Each hand gets a folder with `q_ref_sequence.npy` `(T, 16)`,
+`retarget_losses.npy`, `valid.npy` and `source_frames.npy`; a
+`retarget_summary.json` is written beside them. Frames where the hand was not
+detected are filled by interpolation (`--missing drop` leaves them out). The
+keypoints are averaged over 5 frames and each frame is pulled towards the
+previous one so the motion is smooth (`--filter-window`, `--smooth-weight`).
+Add `--viewer` to play the result on the Dex5 in MuJoCo (both hands, or one with
+`--side`). The human keypoints are drawn on top of the robot: blue skeleton, red
+fingertips (the targets) and green Dex5 fingertips; `--no-keypoints` hides them.
+`--play-only` shows the saved sequences without retargeting again, and
+`--snapshot out.png --snapshot-frame 300` writes one overlay frame to a PNG.
+
 The Dex5 URDFs are stored at:
 
 - `assets/robots/Dex5-1P/R/Dex5-URDF-R.urdf`
@@ -776,7 +810,7 @@ ring:   joint ids 41, 42, 43
 little: joint ids 51, 52, 53
 ```
 
-For the four non-thumb fingers, the final URDF joint (`24`, `34`, `44`, `54`) is treated as passive and set inside FK as `0.85 * PIP` rather than included in the 16-element command vector.
+For the four non-thumb fingers, the final URDF joint (`24`, `34`, `44`, `54`) is treated as passive and set inside FK as `0.83 * PIP` rather than included in the 16-element command vector.
 
 ## MuJoCo Dex5 q_ref Test
 

@@ -86,7 +86,9 @@ DEX5_BASE_LINK_IDS = {
     "ring": "41",
     "little": "51",
 }
-DEX5_PASSIVE_DIP_RATIO = 0.85
+# Passive last finger joint follows the joint before it. 0.83 is the ratio of
+# their URDF upper limits (1.396 / 1.684), so both reach their limit together.
+DEX5_PASSIVE_DIP_RATIO = 0.83
 # Fingertip point in the tip-link frame, used only when the link mesh cannot be
 # read. Measured from the Dex5-1P STL files (metres).
 DEX5_FALLBACK_TIP_OFFSETS = {

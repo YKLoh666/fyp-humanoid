@@ -1,7 +1,10 @@
 # The original OakInk/MANO/Dex5 q_ref is loaded once and reused for every episode.
 retargeting:
-  # Prefer a precomputed sequence for reproducible RL experiments.
-  q_ref_path: null
+  # Reference grasp chosen by simulation/search_oakink_bottle_grasps.py: it passes
+  # the grasp protocol at the fixed hand/bottle placement with margin. Its OakInk
+  # source is named in configs/reference_grasp/source.txt. Set this to null to
+  # retarget oakink_hand instead.
+  q_ref_path: configs/reference_grasp/q_ref_sequence.npy
   oakink_hand: "D:\\OakInk\\hand_param.pkl"
   mano_root: "D:\\MANO"
   pose_format: auto
@@ -35,8 +38,8 @@ environment:
   record_episode_artifacts: false
   record_raw_contacts: false
   randomization: []
-  friction_range: [0.5, 1.2]
-  mass_range: [0.05, 0.10]
+  friction_range: [0.3, 1.2]
+  mass_range: [0.05, 0.20]
   scene_config:
     movable_base: true
     simplified: false
@@ -53,14 +56,17 @@ environment:
     slip_angular_speed_threshold: 1.0
     slip_friction_ratio_threshold: 0.9
     slip_displacement_threshold: 0.03
+  # Success must always outscore failure: progress terms are paid once per
+  # episode, the per-step contact terms are small, the terminal terms are large.
   reward_weights:
-    contact: 0.25
-    thumb_contact: 0.10
-    force_quality: 0.20
-    stability: 0.25
-    lift_progress: 2.0
-    success: 20.0
-    slip_penalty: 0.35
+    contact: 0.025
+    thumb_contact: 0.010
+    force_quality: 0.020
+    stability: 0.025
+    lift_progress: 20.0
+    hold_progress: 20.0
+    success: 100.0
+    slip_penalty: 0.10
     object_motion_penalty: 0.20
     tracking_penalty: 0.10
     residual_penalty: 0.10
@@ -69,8 +75,8 @@ environment:
     joint_limit_penalty: 0.20
     penetration_penalty: 4.0
     excessive_force_penalty: 0.25
-    failure: 10.0
-    truncation: 2.0
+    failure: 30.0
+    truncation: 30.0
 
 # Select one stage with --curriculum-stage fixed|friction|mass|friction_mass.
 curriculum:

@@ -1,0 +1,27 @@
+{
+  "controller": "baseline",
+  "episodes": 1,
+  "failure_reasons": {
+    "GRASP_NOT_ESTABLISHED": 1
+  },
+  "failures": 1,
+  "means": {
+    "maximum_lift_height": 0.0,
+    "maximum_object_velocity": 0.11521513184519754,
+    "maximum_residual": 0.0,
+    "maximum_torque": 0.1,
+    "maximum_tracking_error": 0.3804107820249649,
+    "mean_residual": 0.0,
+    "mean_torque": 0.03676307978346145,
+    "mean_tracking_error": 0.18442638801492423,
+    "object_displacement": 0.020981642458146696,
+    "stable_hold_time": 0.0,
+    "total_reward": -49.758493321390596
+  },
+  "q_ref_sha256": "2f27f4df63e71288d0e21f82282cadd5ce741bb711b2433fe91e652f72c7df09",
+  "success_rate": 0.0,
+  "successes": 0,
+  "test_seeds": [
+    80
+  ]
+}

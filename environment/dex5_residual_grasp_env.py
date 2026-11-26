@@ -60,15 +60,29 @@ def _default_thresholds() -> SuccessThresholds:
 
 @dataclass(frozen=True)
 class ResidualRewardWeights:
-    """Configurable, conservative reward terms for contact-aware residual control."""
+    """Configurable reward terms for contact-aware residual control.
 
-    contact: float = 0.25
-    thumb_contact: float = 0.10
-    force_quality: float = 0.20
-    stability: float = 0.25
-    lift_progress: float = 2.0
-    success: float = 20.0
-    slip_penalty: float = 0.35
+    The reward is built so that finishing the lift and the stable hold is
+    always worth more than anything else an episode can collect:
+
+    - ``lift_progress`` and ``hold_progress`` pay for progress only (each is
+      paid out once in total over an episode), not for time spent.
+    - ``success`` is far larger than the per-step terms can add up to, and
+      ``failure`` / ``truncation`` are subtracted when the episode ends
+      without success.
+    - The per-step contact terms are small hints about grasp quality. They
+      must stay small: large per-step bonuses reward long episodes, and an
+      episode that never completes the hold is the longest kind.
+    """
+
+    contact: float = 0.025
+    thumb_contact: float = 0.010
+    force_quality: float = 0.020
+    stability: float = 0.025
+    lift_progress: float = 20.0
+    hold_progress: float = 20.0
+    success: float = 100.0
+    slip_penalty: float = 0.10
     object_motion_penalty: float = 0.20
     tracking_penalty: float = 0.10
     residual_penalty: float = 0.10
@@ -77,8 +91,13 @@ class ResidualRewardWeights:
     joint_limit_penalty: float = 0.20
     penetration_penalty: float = 4.0
     excessive_force_penalty: float = 0.25
-    failure: float = 10.0
-    truncation: float = 2.0
+    failure: float = 30.0
+    truncation: float = 30.0
+
+
+# Contact penetration up to this fraction of the failure threshold is normal
+# soft-contact depth and is not penalised.
+PENETRATION_FREE_FRACTION = 0.5
 
 
 @dataclass(frozen=True)
@@ -115,8 +134,8 @@ class Dex5ResidualGraspConfig:
     target_limit_margin: float = 0.01
     max_episode_steps: int = 1000
     randomization: tuple[str, ...] = ()
-    friction_range: tuple[float, float] = (0.5, 1.2)
-    mass_range: tuple[float, float] = (0.05, 0.10)
+    friction_range: tuple[float, float] = (0.3, 1.2)
+    mass_range: tuple[float, float] = (0.05, 0.20)
     observation_mode: Literal["flat", "dict"] = "flat"
     include_tactile: bool = True
     include_proprioception: bool = True
@@ -273,6 +292,7 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
         self._stable_hold_time = 0.0
         self._maximum_stable_hold_time = 0.0
         self._previous_lift_height = 0.0
+        self._rewarded_hold_time = 0.0
         self._success = False
         self._failure_reason = ""
         self._episode_seed: int | None = None
@@ -432,6 +452,7 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
         self._stable_hold_time = 0.0
         self._maximum_stable_hold_time = 0.0
         self._previous_lift_height = 0.0
+        self._rewarded_hold_time = 0.0
         self._success = False
         self._failure_reason = ""
         self._sampled_friction = sampled_friction
@@ -1004,6 +1025,13 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
                 lift_height - self._previous_lift_height,
             ) / self.config.minimum_lift_height
         self._previous_lift_height = max(self._previous_lift_height, lift_height)
+        # Pay for new stable-hold time only; the best run so far is remembered,
+        # so losing and regaining stability cannot be paid twice.
+        hold_progress = weights.hold_progress * max(
+            0.0,
+            self._maximum_stable_hold_time - self._rewarded_hold_time,
+        ) / self.config.hold_duration
+        self._rewarded_hold_time = max(self._rewarded_hold_time, self._maximum_stable_hold_time)
         slip_penalty = -weights.slip_penalty * min(float(aggregate.slip_score), 5.0)
         object_motion = 0.0
         if self._phase == PHASE_GRASPING:
@@ -1028,23 +1056,37 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
         upper_distance = (self._q_upper - q) / self._q_span
         target_lower_distance = (q_target - self._q_lower) / self._q_span
         target_upper_distance = (self._q_upper - q_target) / self._q_span
+        # Only joints the residual pushes towards a limit count. The reference
+        # grasp itself may sit on a limit; that is not something the policy
+        # chose and penalising it would only add a constant to every step.
+        nominal_target = np.clip(q_target - delta_q, self._q_lower, self._q_upper)
+        nominal_limit_distance = np.minimum(
+            (nominal_target - self._q_lower) / self._q_span,
+            (self._q_upper - nominal_target) / self._q_span,
+        )
+        target_limit_distance = np.minimum(target_lower_distance, target_upper_distance)
+        pushed_towards_limit = target_limit_distance < nominal_limit_distance - 1e-9
         near_limit_fraction = float(
-            np.mean(np.minimum(lower_distance, upper_distance) < self.config.joint_limit_margin)
+            np.mean(
+                (np.minimum(lower_distance, upper_distance) < self.config.joint_limit_margin)
+                & pushed_towards_limit
+            )
         )
         target_near_limit_fraction = float(
-            np.mean(
-                np.minimum(target_lower_distance, target_upper_distance)
-                < self.config.target_limit_margin
-            )
+            np.mean((target_limit_distance < self.config.target_limit_margin) & pushed_towards_limit)
         )
         joint_limit = -weights.joint_limit_penalty * (
             near_limit_fraction
             + target_near_limit_fraction
             + (0.0 if observation.controller is None else observation.controller.joint_limit_hits / self.command_joint_count)
         )
-        penetration = -weights.penetration_penalty * min(
-            contacts.maximum_penetration / self.config.thresholds.max_penetration,
-            5.0,
+        penetration_fraction = contacts.maximum_penetration / self.config.thresholds.max_penetration
+        penetration = -weights.penetration_penalty * float(
+            np.clip(
+                (penetration_fraction - PENETRATION_FREE_FRACTION) / (1.0 - PENETRATION_FREE_FRACTION),
+                0.0,
+                5.0,
+            )
         )
         terminal = 0.0
         if self._success:
@@ -1059,6 +1101,7 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
             "force_quality": float(force_quality),
             "stability": float(stability),
             "lift_progress": float(lift_progress),
+            "hold_progress": float(hold_progress),
             "slip_penalty": float(slip_penalty),
             "object_motion_penalty": float(object_motion),
             "tracking_penalty": float(tracking),
@@ -1079,6 +1122,7 @@ class Dex5ResidualGraspEnv(gym.Env[np.ndarray | dict[str, np.ndarray], np.ndarra
             "force_quality": 0.0,
             "stability": 0.0,
             "lift_progress": 0.0,
+            "hold_progress": 0.0,
             "slip_penalty": 0.0,
             "object_motion_penalty": 0.0,
             "tracking_penalty": 0.0,

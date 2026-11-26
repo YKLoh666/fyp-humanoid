@@ -44,10 +44,18 @@ class Dex5TactileConfig:
     object_geoms: tuple[str, ...] = DEFAULT_OBJECT_GEOMS
     object_body_name: str = "grasp_object"
     object_joint_name: str = "object_freejoint"
+    # Body the hand is rigidly attached to. When set, slip is measured from the
+    # object's motion relative to this body, so lifting the hand (and the
+    # object with it) is not mistaken for slip. None keeps world-frame motion,
+    # which is only correct for a hand that does not move.
+    hand_body_name: str | None = None
     command_joint_names: tuple[str, ...] = ()
     full_joint_names: tuple[str, ...] = ()
     actuator_name_prefix: str = "motor_"
     force_epsilon: float = 1e-8
+    # Slip thresholds. Speeds and displacement are object motion relative to
+    # the hand. The friction threshold is the used fraction of the friction
+    # limit, sum(Ft) / sum(mu * Fn) over all finger contacts: 1.0 is the limit.
     slip_speed_threshold: float = 0.05
     slip_angular_speed_threshold: float = 1.0
     slip_friction_ratio_threshold: float = 0.9
@@ -98,6 +106,11 @@ class Dex5TactileSensor:
         )
         self.object_qpos_address = int(model.jnt_qposadr[self.object_joint_id])
         self.object_dof_address = int(model.jnt_dofadr[self.object_joint_id])
+        self.hand_body_id = (
+            self._resolve_name(mujoco.mjtObj.mjOBJ_BODY, config.hand_body_name, "hand body")
+            if config.hand_body_name
+            else -1
+        )
 
         self.command_joint_names = tuple(config.command_joint_names)
         self.command_joint_ids = np.asarray(
@@ -138,6 +151,7 @@ class Dex5TactileSensor:
         )
 
         self._initial_object_position: np.ndarray | None = None
+        self._initial_relative_position: np.ndarray | None = None
         self._previous_object_position: np.ndarray | None = None
         self._previous_time: float | None = None
 
@@ -187,6 +201,11 @@ class Dex5TactileSensor:
             object_geoms=tuple(name for _, name in sorted(object_geom_names)),
             object_body_name="grasp_object",
             object_joint_name="object_freejoint",
+            hand_body_name=(
+                mujoco.mj_id2name(scene.model, mujoco.mjtObj.mjOBJ_BODY, int(scene.hand_body_id))
+                if int(getattr(scene, "hand_body_id", -1)) >= 0
+                else None
+            ),
             command_joint_names=tuple(scene.kinematics.command_joint_names),
             full_joint_names=tuple(scene.kinematics.joint_names),
             slip_speed_threshold=slip_speed_threshold,
@@ -241,8 +260,37 @@ class Dex5TactileSensor:
 
         position = self._object_position(data)
         self._initial_object_position = position.copy()
+        self._initial_relative_position = self._object_motion_relative_to_hand(data)[0]
         self._previous_object_position = position.copy()
         self._previous_time = float(data.time)
+
+    def _object_motion_relative_to_hand(self, data: mujoco.MjData) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Object position (hand frame) and linear/angular velocity relative to the hand.
+
+        The velocities are expressed in world axes. Without a configured hand
+        body the hand is taken as fixed in the world.
+        """
+        object_position = np.asarray(data.xpos[self.object_body_id], dtype=np.float64)
+        object_velocity = np.zeros(6, dtype=np.float64)
+        mujoco.mj_objectVelocity(
+            self.model, data, mujoco.mjtObj.mjOBJ_BODY, self.object_body_id, object_velocity, 0
+        )
+        if self.hand_body_id < 0:
+            return object_position.copy(), object_velocity[3:].copy(), object_velocity[:3].copy()
+        hand_position = np.asarray(data.xpos[self.hand_body_id], dtype=np.float64)
+        hand_rotation = np.asarray(data.xmat[self.hand_body_id], dtype=np.float64).reshape(3, 3)
+        hand_velocity = np.zeros(6, dtype=np.float64)
+        mujoco.mj_objectVelocity(
+            self.model, data, mujoco.mjtObj.mjOBJ_BODY, self.hand_body_id, hand_velocity, 0
+        )
+        offset = object_position - hand_position
+        # Velocity of the point of the hand body that coincides with the object origin.
+        carried_velocity = hand_velocity[3:] + np.cross(hand_velocity[:3], offset)
+        return (
+            hand_rotation.T @ offset,
+            object_velocity[3:] - carried_velocity,
+            object_velocity[:3] - hand_velocity[:3],
+        )
 
     def raw_contacts(self, data: mujoco.MjData) -> tuple[RawContactObservation, ...]:
         """Return only active Dex5-finger to configured-object contacts."""
@@ -365,16 +413,34 @@ class Dex5TactileSensor:
             (finger.friction_ratio for finger in fingers.values()),
             default=0.0,
         )
-        slip_speed = float(np.linalg.norm(object_observation.linear_velocity))
-        angular_speed = float(np.linalg.norm(object_observation.angular_velocity))
+        # Slip is motion of the object relative to the hand. Using world-frame
+        # motion would flag every lift, because the object moves with the hand.
+        relative_position, relative_linear_velocity, relative_angular_velocity = (
+            self._object_motion_relative_to_hand(data)
+        )
+        assert self._initial_relative_position is not None
+        relative_displacement = float(
+            np.linalg.norm(relative_position - self._initial_relative_position)
+        )
+        slip_speed = float(np.linalg.norm(relative_linear_velocity))
+        angular_speed = float(np.linalg.norm(relative_angular_velocity))
+        # Used fraction of the friction limit over all finger contacts. A plain
+        # Ft/Fn ratio would ignore the friction coefficient: holding a bottle
+        # against gravity needs tangential force, which is not slip.
+        friction_capacity = sum(
+            contact.friction_coefficient * contact.normal_force for contact in raw_contacts
+        )
+        friction_utilisation = (
+            sum(contact.tangential_force for contact in raw_contacts)
+            / (friction_capacity + self.config.force_epsilon)
+        )
         has_contact = total_contact_count > 0
         if has_contact:
             slip_components = (
                 slip_speed / self.config.slip_speed_threshold,
                 angular_speed / self.config.slip_angular_speed_threshold,
-                maximum_friction_ratio / self.config.slip_friction_ratio_threshold,
-                object_observation.displacement
-                / self.config.slip_displacement_threshold,
+                friction_utilisation / self.config.slip_friction_ratio_threshold,
+                relative_displacement / self.config.slip_displacement_threshold,
             )
             slip_score = float(max(slip_components))
             slip_detected = slip_score >= 1.0
@@ -399,9 +465,9 @@ class Dex5TactileSensor:
             ),
             slip_speed=self._finite_scalar(slip_speed, "slip speed"),
             angular_speed=self._finite_scalar(angular_speed, "angular speed"),
-            object_displacement=object_observation.displacement,
-            object_linear_velocity=object_observation.linear_velocity.copy(),
-            object_angular_velocity=object_observation.angular_velocity.copy(),
+            object_displacement=self._finite_scalar(relative_displacement, "relative displacement"),
+            object_linear_velocity=self._finite(relative_linear_velocity, "relative linear velocity"),
+            object_angular_velocity=self._finite(relative_angular_velocity, "relative angular velocity"),
             slip_score=self._finite_scalar(slip_score, "slip score"),
             slip_detected=bool(slip_detected),
         )

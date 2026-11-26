@@ -1,0 +1,49 @@
+{
+  "source": "D:\\download\\s02_phone_use_01_view0\\pose.npz",
+  "hands": [
+    {
+      "side": "right",
+      "frames": 664,
+      "detected_frames": 581,
+      "filled_frames": 83,
+      "palm_fit_mm_median": 4.749304128582136,
+      "palm_fit_mm_max": 4.770608129960796,
+      "tip_error_mm_median": {
+        "thumb": 0.821068650111556,
+        "index": 3.7386626936495304,
+        "middle": 0.4817609442397952,
+        "ring": 0.6015108665451407,
+        "little": 6.56455010175705
+      },
+      "worst_finger_mm_median": 8.560809306800365,
+      "worst_finger_mm_p90": 14.013505540788174,
+      "worst_finger_mm_max": 26.51679888367653,
+      "joint_change_per_frame_rad_median": 0.02472919225692749,
+      "joint_change_per_frame_rad_max": 0.15711931884288788,
+      "q_ref_path": "output\\keypoints\\s02_phone_use_01_view0\\right\\q_ref_sequence.npy",
+      "fps": 30.0
+    },
+    {
+      "side": "left",
+      "frames": 664,
+      "detected_frames": 576,
+      "filled_frames": 88,
+      "palm_fit_mm_median": 4.748537030339032,
+      "palm_fit_mm_max": 4.7646531042428295,
+      "tip_error_mm_median": {
+        "thumb": 0.5291654961183667,
+        "index": 0.9257011115550995,
+        "middle": 0.39212097181007266,
+        "ring": 0.5476400256156921,
+        "little": 1.84908282244578
+      },
+      "worst_finger_mm_median": 6.424602121114731,
+      "worst_finger_mm_p90": 16.183401457965374,
+      "worst_finger_mm_max": 24.479348212480545,
+      "joint_change_per_frame_rad_median": 0.027759216725826263,
+      "joint_change_per_frame_rad_max": 0.18975692987442017,
+      "q_ref_path": "output\\keypoints\\s02_phone_use_01_view0\\left\\q_ref_sequence.npy",
+      "fps": 30.0
+    }
+  ]
+}
