@@ -1,11 +1,12 @@
 [project]
 name = "fyp-humanoid"
 version = "0.1.0"
+requires-python = ">=3.11"
 dependencies = [
     "numpy",
-    "mujoco",
+    "mujoco==3.13.0",
     "torch",
-    "smplx",
+    "smplx==0.1.28",
     "torchvision",
     "torchaudio",
     "mani_skill",
