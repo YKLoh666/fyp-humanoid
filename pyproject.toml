@@ -24,6 +24,7 @@ dependencies = [
     "setuptools<81",
     "wheel>=0.48.0",
     "ninja>=1.13.2",
+    "optuna>=5.1.0",
 ]
 
 [dependency-groups]
@@ -38,6 +39,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fyp_humanoid"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.hatch.metadata]
 allow-direct-references = true

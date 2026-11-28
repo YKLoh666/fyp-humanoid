@@ -4,8 +4,5 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 data
-results
-models
-runs/
 third_party/arctic/data/
-third_party/arctic/
+work

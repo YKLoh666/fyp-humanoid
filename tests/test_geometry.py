@@ -1,44 +1,67 @@
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation as Rot
 
-from fyp_humanoid.core import bone_lengths, palm_axes
+from fyp_humanoid.geometry import (cam_to_world, crop_angle_deg, crop_rotation, crop_to_full_translation,
+                                 scaled_intrinsics, world_to_cam)
 
-
-def hand_points():
-    points = np.zeros((21, 3), dtype=np.float64)
-    points[5] = [1.0, 0.0, 0.0]
-    points[9] = [0.0, 1.0, 0.0]
-    points[17] = [-1.0, 0.0, 0.0]
-    return points
+K = np.array([[724.4, 0, 399.4], [0, 724.3, 294.9], [0, 0, 1.0]])
 
 
-def test_palm_axes_are_orthonormal():
-    axes = palm_axes(hand_points())
-
-    np.testing.assert_allclose(axes.T @ axes, np.eye(3))
-    np.testing.assert_allclose(np.linalg.det(axes), 1.0)
-
-
-def test_palm_axes_reject_middle_mcp_at_wrist():
-    points = hand_points()
-    points[9] = 0.0
-
-    with pytest.raises(ValueError, match="middle MCP"):
-        palm_axes(points)
+@pytest.mark.parametrize("mode", ["w2c", "c2w"])
+def test_frame_roundtrip(mode):
+    rng = np.random.default_rng(0)
+    n = 5
+    R = Rot.random(n, random_state=0).as_matrix()
+    T = rng.normal(size=(n, 3))
+    P = rng.normal(size=(n, 21, 3))
+    assert np.allclose(cam_to_world(world_to_cam(P, R, T, mode), R, T, mode), P)
 
 
-def test_palm_axes_reject_collinear_index_and_pinky_mcps():
-    points = hand_points()
-    points[17] = points[5]
+def test_w2c_matches_definition():
+    R = Rot.random(1, random_state=1).as_matrix()
+    T = np.array([[0.1, 0.2, 0.3]])
+    P = np.random.default_rng(1).normal(size=(1, 21, 3))
+    assert np.allclose(world_to_cam(P, R, T, "w2c")[0], P[0] @ R[0].T + T[0])
+    assert np.allclose(world_to_cam(P, R, T, "c2w")[0], (P[0] - T[0]) @ R[0])
 
-    with pytest.raises(ValueError, match="index and pinky"):
-        palm_axes(points)
+
+def test_nan_propagates():
+    P = np.full((1, 21, 3), np.nan)
+    assert np.isnan(world_to_cam(P, np.eye(3)[None], np.zeros((1, 3)), "w2c")).all()
 
 
-def test_bone_lengths_are_computed_for_each_bone():
-    points = hand_points()
+def test_crop_rotation_maps_axis_to_ray():
+    box = np.array([600.0, 100.0, 700.0, 220.0])
+    R = crop_rotation(box, K)
+    ray = np.linalg.solve(K, np.array([650.0, 160.0, 1.0]))
+    ray /= np.linalg.norm(ray)
+    assert np.allclose(R @ [0, 0, 1], ray, atol=1e-9)
+    assert np.allclose(crop_rotation(box, K, alpha=0.0), np.eye(3))
+    assert np.isclose(np.degrees(Rot.from_matrix(R).magnitude()), crop_angle_deg(box, K), atol=1e-6)
 
-    lengths = bone_lengths(points)
 
-    assert lengths.shape == (20,)
-    np.testing.assert_allclose(lengths[4], 1.0)
+def test_crop_rotation_at_principal_point_is_identity():
+    box = np.array([K[0, 2] - 50, K[1, 2] - 50, K[0, 2] + 50, K[1, 2] + 50])
+    assert np.allclose(crop_rotation(box, K), np.eye(3), atol=1e-9)
+
+
+def test_translation_depth_from_scale():
+    box = np.array([K[0, 2] - 50, K[1, 2] - 50, K[0, 2] + 50, K[1, 2] + 50])        # centred, side 100 px
+    t = crop_to_full_translation(np.array([0.5, 0.0, 0.0]), box, K, box_scale=2.5)
+    f = (K[0, 0] + K[1, 1]) / 2
+    assert np.allclose(t[:2], 0, atol=1e-9)
+    assert np.isclose(t[2], 2 * f / (100 * 2.5 * 0.5))
+
+
+def test_translation_scales_inversely_with_box_scale():
+    box = np.array([300.0, 200.0, 380.0, 280.0])
+    t1 = crop_to_full_translation(np.array([0.6, 0.1, -0.1]), box, K, 1.0)
+    t2 = crop_to_full_translation(np.array([0.6, 0.1, -0.1]), box, K, 2.5)
+    assert np.isclose(t1[2] / t2[2], 2.5)
+
+
+def test_scaled_intrinsics():
+    ego = {"intrinsics": [[2414.7, 0, 1331.3], [0, 2414.2, 983.0], [0, 0, 1]]}
+    Ks = scaled_intrinsics(ego, 0.3)
+    assert np.allclose(Ks[:2], np.array(ego["intrinsics"])[:2] * 0.3) and Ks[2, 2] == 1.0
