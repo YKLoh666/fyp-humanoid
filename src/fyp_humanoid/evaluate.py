@@ -3,6 +3,7 @@ source of a gain is visible:
 
   obs   observed frames whose raw wrist error is <= outlier_thr  -> smoothing gain
   out   observed frames whose raw wrist error  > outlier_thr     -> outlier correction
+  (obs/out only count frames whose GT wrist is in/near view: a detection while the hand is out of view is not scored)
   gap   undetected frames where GT is in/near view (split by gap length) -> gap filling
         (frames with the hand far out of view are never scored)
 
@@ -60,8 +61,8 @@ def score_sample(s, Y, outlier_thr=0.08, bins=GAP_BINS):
     werr = np.linalg.norm(Yj[:, WRIST] - G[:, WRIST], axis=-1) * 100
     raw_werr = np.linalg.norm(P[:, WRIST] - G[:, WRIST], axis=-1)    # NaN where undetected
     with np.errstate(invalid="ignore"):
-        outlier = s.valid & gfin & (raw_werr > outlier_thr)
-    obs = s.valid & gfin & ~outlier
+        outlier = s.valid & gfin & s.loss_ok & (raw_werr > outlier_thr)
+    obs = s.valid & gfin & s.loss_ok & ~outlier
     gap = ~s.valid & s.loss_ok & gfin
     gap_len = np.zeros(T, int)
     for a, b in runs(~s.valid):

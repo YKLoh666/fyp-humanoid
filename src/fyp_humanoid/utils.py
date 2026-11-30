@@ -23,6 +23,24 @@ def interp_linear(x, valid):
     return np.stack([np.interp(idx, idx[valid], x[valid, c]) for c in range(x.shape[1])], 1)
 
 
+def observed_span(valid):
+    """Boolean mask of the frames from the first to the last observed frame (inclusive); all False if none is observed.
+    Frames outside it would have to be EXTRAPOLATED, which no method here does."""
+    valid = np.asarray(valid, bool)
+    span = np.zeros(len(valid), bool)
+    if valid.any():
+        idx = np.flatnonzero(valid)
+        span[idx[0]:idx[-1] + 1] = True
+    return span
+
+
+def mask_outside_span(Y, valid):
+    """Copy of Y (T, F) with NaN before the first and after the last observed frame: no frame is created by extrapolation."""
+    Y = np.array(Y, float)
+    Y[~observed_span(valid)] = np.nan
+    return Y
+
+
 def md5_short(text: str, n: int = 10) -> str:
     return hashlib.md5(text.encode()).hexdigest()[:n]
 

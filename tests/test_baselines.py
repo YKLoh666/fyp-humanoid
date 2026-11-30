@@ -135,3 +135,20 @@ def test_fast_kalman_matches_reference(params):
     y[300:310] += 0.3                                                      # long run (exercises re-acquisition)
     obs = np.ones(T, bool); obs[0:5] = False; obs[60:90] = False; obs[200:203] = False
     assert np.allclose(kalman_rts(y, obs, **params), _kalman_reference(y, obs, **params), atol=1e-9)
+
+def test_filled_methods_never_extrapolate():
+    """Frames before the first and after the last detection are NaN for every method; inside the span everything is filled."""
+    import numpy as np
+    from conftest import synthetic_sample
+    from fyp_humanoid.baselines import m_hampel_linear, m_hampel_linear_savgol, m_kalman_rts, m_raw
+    from fyp_humanoid.utils import interp_linear, observed_span
+    s = synthetic_sample()
+    s.valid[:25] = False; s.valid[270:] = False; s.P[~s.valid] = np.nan
+    span = observed_span(s.valid)
+    assert span.sum() < len(s) and not span[:25].any() and not span[270:].any()
+    for fn in (m_hampel_linear, m_hampel_linear_savgol, m_kalman_rts):
+        y = fn(s)
+        assert np.isnan(y[~span]).all() and np.isfinite(y[span]).all(), fn.__name__
+    ref = interp_linear(np.nan_to_num(s.P), s.valid)
+    assert np.allclose(m_hampel_linear(s, floor=10.0)[span], ref[span])         # gate off: inside the span it is plain interpolation
+    assert np.isnan(m_raw(s)[~s.valid]).all()

@@ -1,4 +1,5 @@
 """Classical baselines, all operating on a Sample and returning (T,63) filled trajectories (camera frame, metres).
+Frames before the first and after the last detection are NaN for every method (nothing is extrapolated).
 
   raw                      WiLoR output, gaps left as NaN (scored on observed frames only)
   hampel_linear            Hampel outlier gate on the wrist, then linear interpolation over gaps/outliers
@@ -12,7 +13,7 @@ import numpy as np
 from scipy.ndimage import median_filter
 from scipy.signal import savgol_filter
 
-from .utils import interp_linear
+from .utils import interp_linear, mask_outside_span
 
 
 # ------------------------------------------------------------------ building blocks
@@ -86,19 +87,24 @@ def m_raw(s):
     return s.P.copy()
 
 
-def m_hampel_linear(s, win=15, k=3.0, floor=0.02):
+def _hampel_filled(s, win, k, floor):
     keep = s.valid & ~hampel_flags(s.P, s.valid, win, k, floor)
     if not keep.any():
         keep = s.valid
     return interp_linear(np.nan_to_num(s.P), keep)
 
 
+# Every filled method returns NaN before the first and after the last detection: no method creates frames by extrapolation.
+def m_hampel_linear(s, win=15, k=3.0, floor=0.02):
+    return mask_outside_span(_hampel_filled(s, win, k, floor), s.valid)
+
+
 def m_hampel_linear_savgol(s, win=15, k=3.0, floor=0.02, sg_window=9, sg_poly=2):
-    return savgol_smooth(m_hampel_linear(s, win, k, floor), sg_window, sg_poly)
+    return mask_outside_span(savgol_smooth(_hampel_filled(s, win, k, floor), sg_window, sg_poly), s.valid)
 
 
 def m_kalman_rts(s, q=1e-5, r=1e-4, gate=4.0):
-    return kalman_rts(np.nan_to_num(s.P), s.valid, q, r, gate)
+    return mask_outside_span(kalman_rts(np.nan_to_num(s.P), s.valid, q, r, gate), s.valid)
 
 
 METHODS = {"raw": m_raw, "hampel_linear": m_hampel_linear,

@@ -43,7 +43,8 @@ range should be widened.
 ## Training signal
 Windows of 64 frames from the training subjects with synthetic corruption applied to the INPUT only: 0-2 random gaps of
 1-30 frames and, with probability 0.3, one 2-6 frame outlier run of 5-15 cm. Targets are ARCTIC GT. Natural gaps
-count in the loss only where the hand is in or near view. Loss: masked MPJPE.
+count in the loss only where the hand is in or near view and between the first and last detection (nothing is extrapolated). Loss: masked MPJPE + `acc_weight` x GT-relative acceleration
+error (docs/MODELS.md). Optional: pretraining on masked ground truth, and mask-token input for gap frames.
 
 ## Known limits (state them in the paper)
 - The refiner cannot fix a per-demonstrator hand-size bias: WiLoR predicts almost the same hand size for everyone, so

@@ -21,8 +21,9 @@ variables, or the `--data-root / --mano-dir / --work-dir` flags.
 |---|---|---|
 | 1. Extract | `uv run scripts/01_build_dataset.py --dry-run` then `--cap 12` (add `--shard i/m` to parallelise) | `work/seqs/sXX/<seq>.npz`, `work/index.csv` |
 | 2. Tune classical baselines (dev subjects only) | `uv run scripts/02_tune_baselines.py` (Bayesian search; `--search grid` for the old grid) | `work/baselines.json`, `work/results/baseline_*.csv` |
-| 3. Train refiners | `uv run scripts/03_train.py --model fc` / `--model transformer` | `work/models/*.pt` |
+| 3. Train refiners | `uv run scripts/03_train.py --model fc` / `--model transformer` (options: `--acc-weight`, `--gap-mode mask_token`, `--pretrain-steps`, `--fc-hidden`; see docs/MODELS.md) | `work/models/*.pt` |
 | 4. Evaluate | `uv run scripts/04_evaluate.py --split val --models work/models/*.pt` | `work/results/table_val.txt`, CSVs |
+| 4b. Baselines on all dev subjects | `uv run scripts/04_evaluate.py --split dev` | `work/results/table_dev.txt` (learned models would be optimistic here) |
 | 5. Final test (once) | `uv run scripts/04_evaluate.py --split test --final --models ...` | `work/results/table_test.txt`, lock file |
 | 6. Inspect | `uv run scripts/05_visualise.py --seq s09/box_use_01 --methods raw kalman_rts` | HTML viewer + H.264 overlay |
 

@@ -24,6 +24,9 @@ def crop_to_full_translation(pred_cam, bbox, K, box_scale):
 
 
 def _ray(bbox, K):
+    """
+    Compute the ray from the camera center through the center of the bounding box.
+    """
     x1, y1, x2, y2 = bbox
     r = np.linalg.solve(K, np.array([(x1 + x2) / 2, (y1 + y2) / 2, 1.0]))
     return r / np.linalg.norm(r)

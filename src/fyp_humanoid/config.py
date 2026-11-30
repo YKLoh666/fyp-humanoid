@@ -60,7 +60,7 @@ class Config:
 class TrainConfig:
     window: int = 64
     stride: int = 32                 # inference window stride (overlap-add)
-    batch: int = 32
+    batch: int = 128                 # windows per step; the acceleration term is noisy, and at 32 the FC stayed frozen (docs/MODELS.md)
     steps: int = 2000
     lr: float = 1e-3
     weight_decay: float = 5e-2
@@ -68,7 +68,17 @@ class TrainConfig:
     eval_every: int = 50
     patience: int = 16                # evaluations without improvement before stopping
     seed: int = 0
-    res_l2: float = 1e-2
+    res_l2: float = 0.0              # optional penalty on the residual size; off (at 1e-2 it was ~0.01% of the loss)
+    acc_weight: float = 1.0          # loss = MPJPE + acc_weight * GT-relative acceleration error (see losses.py)
+    gap_mode: str = "interp"         # 'interp': model sees the interpolated trajectory in gaps (output = interp + correction)
+                                     # 'mask_token': gap frames are replaced by a learned token and the model predicts them directly
+    max_depth: float = float("inf")   # depth gate (m) the data was loaded with (inf = off); stored so evaluation can warn on a mismatch
+    synthetic: bool = False          # add synthetic gaps/outliers to the fine-tuning input; False = train and validate on the real
+                                     # WiLoR detections as they are (pretraining always masks, GT has no gaps of its own)
+    acc_ramp: float = 0.3            # fraction of fine-tuning steps over which the acceleration weight ramps up linearly from 0
+    fc_norm: bool = True             # LayerNorm after each FC layer. Without it the default init shrinks the signal ~3x per layer and
+                                     # the zero-init output layer sees almost-zero features (the FC then barely trains)
+    pretrain_steps: int = 0          # >0: first learn gap-filling on masked ground truth for this many steps, then fine-tune
     # synthetic corruption applied to training windows
     gap_len: tuple = (1, 30)
     n_gaps: int = 1
