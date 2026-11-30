@@ -1,4 +1,5 @@
-"""Samples and windows for the refiner. Everything here is numpy-only.
+"""data.py
+Samples and windows for the refiner. Everything here is numpy-only.
 
 A Sample is one hand of one sequence. Inputs never use GT; GT appears only in `G` / `loss_ok` (targets, scoring).
 Positions are camera-frame metres, flattened to (T, 63) = 21 joints x 3."""

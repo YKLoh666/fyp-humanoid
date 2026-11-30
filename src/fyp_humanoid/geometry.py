@@ -64,3 +64,49 @@ def cam_to_world(P, R, T, mode):
     if mode == "c2w":
         return np.einsum("nji,nki->njk", P, R) + T[:, None]
     raise ValueError(mode)
+
+def rotation_matrix_to_6d(R):
+    """Zhou et al. 2019 continuous 6D rep. R: [...,3,3] -> [...,6]."""
+    return R[..., :, :2].reshape(R.shape[:-2] + (6,))
+
+
+def rotation_6d_to_matrix(d6):
+    """Gram-Schmidt inverse. d6: [...,6] -> [...,3,3]."""
+    a1, a2 = d6[..., :3], d6[..., 3:]
+    b1 = a1 / np.clip(np.linalg.norm(a1, axis=-1, keepdims=True), 1e-9, None)
+    b2 = a2 - (b1 * a2).sum(-1, keepdims=True) * b1
+    b2 = b2 / np.clip(np.linalg.norm(b2, axis=-1, keepdims=True), 1e-9, None)
+    b3 = np.cross(b1, b2)
+    return np.stack([b1, b2, b3], axis=-1)
+
+
+def axis_angle_to_matrix(aa):
+    """aa: [...,3] -> [...,3,3]."""
+    from scipy.spatial.transform import Rotation as Rot
+    flat = aa.reshape(-1, 3)
+    R = Rot.from_rotvec(flat).as_matrix()
+    return R.reshape(aa.shape[:-1] + (3, 3))
+
+
+def project_joints_cam(J_cam, K):
+    """J_cam: [T,J,3], K:[3,3] -> uv [T,J,2], z [T,J]."""
+    uvw = np.einsum("ij,tkj->tki", K, J_cam)
+    z = uvw[..., 2]
+    uv = uvw[..., :2] / np.clip(z[..., None], 1e-6, None)
+    return uv, z
+
+
+def estimate_wrist_rotation_from_joints(J):
+    """Fallback wrist frame when tracker gives no MANO global_orient.
+    Uses wrist -> middle-MCP as primary axis, wrist -> index-MCP for up.
+    J: [T,21,3] -> R: [T,3,3] (columns are basis vectors)."""
+    w    = J[:, 0]
+    i_mcp = J[:, 5]
+    m_mcp = J[:, 9]
+    x = m_mcp - w
+    x = x / np.clip(np.linalg.norm(x, axis=1, keepdims=True), 1e-9, None)
+    y = i_mcp - w
+    y = y - (y * x).sum(-1, keepdims=True) * x
+    y = y / np.clip(np.linalg.norm(y, axis=1, keepdims=True), 1e-9, None)
+    z = np.cross(x, y)
+    return np.stack([x, y, z], axis=-1)

@@ -12,7 +12,7 @@ Lengths in cm; jitter in cm/frame^2. Aggregation: per-sequence-side values, boot
 import numpy as np
 import pandas as pd
 
-from .constants import FINGERTIPS, INDEX_TIP, THUMB_TIP, WRIST
+from .constants import FINGERTIPS_INDICES, INDEX_TIP, THUMB_TIP, WRIST
 from .utils import runs
 
 GAP_BINS = ((1, 5), (6, 15), (16, 30), (31, 10 ** 9))
@@ -40,8 +40,8 @@ def _aperture(J):
 
 
 def _tipdist(J):
-    """Distances from the thumb tip to the other four fingertips: (T,4)."""
-    others = [t for t in FINGERTIPS if t != THUMB_TIP]
+    """Distances from the thumb tip to the other four fingertips_INDICES: (T,4)."""
+    others = [t for t in FINGERTIPS_INDICES if t != THUMB_TIP]
     return np.stack([np.linalg.norm(J[:, THUMB_TIP] - J[:, t], axis=-1) for t in others], 1)
 
 

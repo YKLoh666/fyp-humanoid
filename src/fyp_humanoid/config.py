@@ -1,5 +1,10 @@
 """Configuration dataclasses. Paths can be overridden with the ARCTIC_ROOT / MANO_DIR / WORK_DIR environment
-variables or by CLI flags in scripts/."""
+variables or by CLI flags in scripts/.
+
+pipeline_hash() covers everything that changes the *content* of a `.npz` — include
+any new field that alters the stored arrays or the visibility mask (§5), otherwise
+`is_done()` will skip a stale file after a config change.
+"""
 import json
 import os
 from dataclasses import dataclass, replace
@@ -19,9 +24,10 @@ class Config:
 
     # --- subject-level split (frozen in work/splits.json on first run) ---
     # ARCTIC hides s03 labels (official test), so s03 is absent locally.
-    train_subjects: tuple = ("s01", "s02", "s04", "s06", "s07", "s08")
-    val_subjects: tuple = ("s09",)
-    test_subjects: tuple = ("s05", "s10")
+    train_subjects: tuple = ("s01", "s02", "s04", "s06", "s08")
+    val_subjects:   tuple = ("s07",)
+    test_subjects:  tuple = ("s05", "s10")
+    excluded_subjects: tuple = ("s03", "s09")
 
     # --- extraction pipeline (changing any of these invalidates finished sequences) ---
     hand_conf: float = 0.15
@@ -31,6 +37,12 @@ class Config:
     extrinsics_mode: str = "w2c"                      # verified against ARCTIC stored joints
     wilor_dtype: str = "float32"
 
+    # --- §5 visibility mining (NEW; previously module-level and thus unused) ---
+    view_type: str = "ego"                            # "ego" | "exo"
+    fps: int = 30                                     # ARCTIC native frame rate
+    mine_mesh_occlusion: bool = True                  # False = out-of-frame only (§5 degradation)
+    obj_mesh_dir: Optional[str] = None                # directory of articulated-object meshes
+
     # --- run control (not part of the pipeline hash) ---
     prefetch: int = 16
     bench_frames: int = 40
@@ -38,6 +50,7 @@ class Config:
     max_seqs: Optional[int] = None                    # dry runs
     shard: tuple = (0, 1)                             # (index, count)
     only_subjects: Optional[tuple] = None
+    force_rebuild: bool = False                       # consumed by 01_build_dataset.py; kept for logging
 
     @property
     def seq_dir(self): return self.work_dir / "seqs"
@@ -49,7 +62,14 @@ class Config:
     def result_dir(self): return self.work_dir / "results"
 
     def pipeline_hash(self) -> str:
-        key = [self.hand_conf, self.ego_scale, self.wilor_rescale, self.crop_alpha, self.extrinsics_mode, self.wilor_dtype]
+        key = [
+            # extraction pipeline
+            self.hand_conf, self.ego_scale, self.wilor_rescale, self.crop_alpha,
+            self.extrinsics_mode, self.wilor_dtype,
+            # §5 visibility mining — any of these changes the stored {s}_vis_mask
+            self.view_type, self.fps, self.mine_mesh_occlusion,
+            str(self.obj_mesh_dir) if self.obj_mesh_dir is not None else None,
+        ]
         return md5_short(json.dumps(key))
 
     def replace(self, **kw) -> "Config":
@@ -60,29 +80,27 @@ class Config:
 class TrainConfig:
     window: int = 64
     stride: int = 32                 # inference window stride (overlap-add)
-    batch: int = 128                 # windows per step; the acceleration term is noisy, and at 32 the FC stayed frozen (docs/MODELS.md)
+    batch: int = 128
     steps: int = 2000
     lr: float = 1e-3
     weight_decay: float = 5e-2
     warmup: int = 200
     eval_every: int = 50
-    patience: int = 16                # evaluations without improvement before stopping
+    patience: int = 16
     seed: int = 0
-    res_l2: float = 0.0              # optional penalty on the residual size; off (at 1e-2 it was ~0.01% of the loss)
-    acc_weight: float = 1.0          # loss = MPJPE + acc_weight * GT-relative acceleration error (see losses.py)
-    gap_mode: str = "interp"         # 'interp': model sees the interpolated trajectory in gaps (output = interp + correction)
-                                     # 'mask_token': gap frames are replaced by a learned token and the model predicts them directly
-    max_depth: float = float("inf")   # depth gate (m) the data was loaded with (inf = off); stored so evaluation can warn on a mismatch
-    synthetic: bool = False          # add synthetic gaps/outliers to the fine-tuning input; False = train and validate on the real
-                                     # WiLoR detections as they are (pretraining always masks, GT has no gaps of its own)
-    acc_ramp: float = 0.3            # fraction of fine-tuning steps over which the acceleration weight ramps up linearly from 0
-    fc_norm: bool = True             # LayerNorm after each FC layer. Without it the default init shrinks the signal ~3x per layer and
-                                     # the zero-init output layer sees almost-zero features (the FC then barely trains)
-    pretrain_steps: int = 0          # >0: first learn gap-filling on masked ground truth for this many steps, then fine-tune
-    # synthetic corruption applied to training windows
-    gap_len: tuple = (1, 30)
-    n_gaps: int = 1
-    outlier_p: float = 0.2           # probability of injecting one 2-6 frame outlier run (5-15 cm)
+    res_l2: float = 0.0
+    acc_weight: float = 1.0
+    gap_mode: str = "interp"
+    max_depth: float = float("inf")   # depth gate (m) the data was loaded with (inf = off)
+    synthetic: bool = False
+    acc_ramp: float = 0.3
+    fc_norm: bool = True
+    pretrain_steps: int = 0
+    # synthetic corruption (§5.2)
+    gap_len: tuple = (1, 60)         # matches make_window's default gap_len=(1,60) per Methodology §5.1
+    n_gaps: int = 2                  # §5.1 says up to 60-frame gaps, ~2 windows per clip
+    outlier_p: float = 0.2
+    noise_mm: tuple = (2.0, 12.0)    # §5.2 Gaussian depth/triangulation noise range
     # model sizes
     d_model: int = 128
     layers: int = 2

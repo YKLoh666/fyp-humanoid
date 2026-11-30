@@ -25,6 +25,8 @@ dependencies = [
     "wheel>=0.48.0",
     "ninja>=1.13.2",
     "optuna>=5.1.0",
+    "trimesh>=5.2.2",
+    "rtree>=1.4.1",
 ]
 
 [dependency-groups]
