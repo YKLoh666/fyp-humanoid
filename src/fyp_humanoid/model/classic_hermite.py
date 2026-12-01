@@ -1,10 +1,10 @@
 """§6 Baseline 2 — Decoupled Cubic Hermite/SLERP + Savitzky-Golay.
 
-NOTE: the current `make_window` produces a *linear* base trajectory, so this
-baseline currently amounts to "Savitzky-Golay over the linear interp". When
-the Phase-1 loader update lands (Cubic Hermite for wrist translation,
-SLERP for wrist rotation, Hermite for wrist-local joints), replace the
-`predict` body with the decoupled pipeline — the search space stays the same.
+The decoupled gap filling (Cubic Hermite for wrist translation, SLERP for wrist
+rotation, Hermite for wrist-local joints) is done by `data.interp_hermite_slerp`
+and delivered by `make_window` as `batch["base_hs"]`; this baseline smooths that
+trajectory with Savitzky-Golay. (`batch["base"]` stays linear, for B1 and the
+refiners.) The search space is unchanged.
 
 Hyperparameters (Optuna):
     window_length   Savgol window in frames (odd, > polyorder)
@@ -36,7 +36,7 @@ class HermiteSavgolBaseline(Baseline):
         return wl, po
 
     def predict(self, batch):
-        base = batch["base"]
+        base = batch["base_hs"] if "base_hs" in batch else batch["base"]   # fall back for old batches without it
         squeeze = base.ndim == 2
         if squeeze:
             base = base[None]

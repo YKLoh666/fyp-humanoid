@@ -1,4 +1,4 @@
-"""§6 Baseline 3 — Unconstrained Bidirectional GRU.
+"""§6 Baseline 3 — Unconstrained Bidirectional LSTM.
 
 No wrist decoupling, no task-space losses, no bone-length loss (per §6 B3).
 Trained with a plain masked MPJPE objective.
@@ -10,31 +10,33 @@ Hyperparameters (Optuna):
 import numpy as np
 import torch
 import torch.nn as nn
+from tqdm.auto import tqdm
 
 from .base import Baseline
 
 
-class _BiGRU(nn.Module):
+class _BiLSTM(nn.Module):
     def __init__(self, in_dim, hidden_dim, num_layers, dropout):
         super().__init__()
-        self.gru = nn.GRU(
+        self.rnn = nn.LSTM(
             in_dim, hidden_dim, num_layers, batch_first=True, bidirectional=True,
             dropout=dropout if num_layers > 1 else 0.0,
         )
         self.head = nn.Linear(2 * hidden_dim, 63)
 
     def forward(self, x):
-        out, _ = self.gru(x)          # (B, T, 2H)
+        out, _ = self.rnn(x)          # (B, T, 2H); the (h, c) state is discarded
         return self.head(out)          # (B, T, 63)
 
 
 def _masked_mpjpe(pred, gt, ok):
-    err = (pred - gt).norm(dim=-1)              # (B, T)
+    d = (pred - gt).reshape(*pred.shape[:-1], 21, 3)
+    err = d.norm(dim=-1).mean(dim=-1)           # (B, T): mean over joints of the per-joint L2 distance
     return (err * ok).sum() / (ok.sum() + 1e-9)
 
 
-class BiGRUBaseline(Baseline):
-    name = "bigru"
+class BiLSTMBaseline(Baseline):
+    name = "bilstm"
 
     def __init__(self, hidden_dim=128, num_layers=2, dropout=0.1,
                  lr=1e-3, batch=64, weight_decay=1e-4, use_aux=True,
@@ -57,16 +59,16 @@ class BiGRUBaseline(Baseline):
         return x
 
     def _build_model(self):
-        self.model = _BiGRU(
+        self.model = _BiLSTM(
             self._in_dim(), self.params["hidden_dim"],
             self.params["num_layers"], self.params["dropout"],
         ).to(self.device)
 
     # ---- training ----------------------------------------------------
-    def fit(self, train_samples, tc, *, val_windows=None, trial=None, verbose=True):
+    def fit(self, train_samples, tc, *, val_windows=None, trial=None, verbose=True, desc="train"):
         from fyp_humanoid.data import sample_batch
         if not train_samples:
-            raise RuntimeError("BiGRUBaseline.fit: no train samples")
+            raise RuntimeError(f"{type(self).__name__}.fit: no train samples")
 
         self._build_model()
         opt = torch.optim.AdamW(
@@ -83,7 +85,8 @@ class BiGRUBaseline(Baseline):
             vok = torch.from_numpy(val_windows["ok"]).float().to(self.device)
 
         best_val, best_state = float("inf"), None
-        for step in range(1, tc.steps + 1):
+        bar = tqdm(range(1, tc.steps + 1), desc=desc, disable=not verbose, mininterval=2.0, dynamic_ncols=True)
+        for step in bar:
             self.model.train()
             b = sample_batch(train_samples, tc.window, B, rng, tc)
             x  = torch.from_numpy(self._select_input(b)).float().to(self.device)
@@ -105,8 +108,7 @@ class BiGRUBaseline(Baseline):
                     import optuna
                     if trial.should_prune():
                         raise optuna.TrialPruned()
-                if verbose:
-                    print(f"  step {step:>5d}  train {loss.item()*1000:7.2f}  val {val_loss:7.2f} mm")
+                bar.set_postfix(train=f"{loss.item() * 1000:.1f}", val=f"{val_loss:.2f}", best=f"{best_val:.2f}")
 
         if best_state is not None:
             self.model.load_state_dict(best_state)
@@ -116,7 +118,7 @@ class BiGRUBaseline(Baseline):
     # ---- inference ---------------------------------------------------
     def predict(self, batch):
         if self.model is None:
-            raise RuntimeError("BiGRUBaseline.predict called before fit/load")
+            raise RuntimeError(f"{type(self).__name__}.predict called before fit/load")
         self.model.eval()
         x = self._select_input(batch)
         squeeze = x.ndim == 2
@@ -134,10 +136,11 @@ class BiGRUBaseline(Baseline):
             torch.save(self.model.state_dict(), __import__("pathlib").Path(path) / "model.pt")
 
     def load(self, path):
-        super().load(path)
-        self._build_model()
-        import torch as _t
         from pathlib import Path
-        sd = _t.load(Path(path) / "model.pt", map_location=self.device)
-        self.model.load_state_dict(sd)
+        self._build_model()
+        self.model.load_state_dict(torch.load(Path(path) / "model.pt", map_location=self.device))
         return self
+
+    @classmethod
+    def from_dir(cls, path):
+        return super().from_dir(path).load(path)

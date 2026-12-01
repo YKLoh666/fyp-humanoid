@@ -46,6 +46,8 @@ import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
+import traceback
+
 from .arctic.discovery import discover_sequences, freeze_splits, select_sequences
 from .arctic.gt import build_mano_layers, canonical_bone_lengths, gt_world_joints
 from .arctic.objects import load_object_sequence
@@ -341,7 +343,7 @@ def run_all(cfg):
               f"estimated inference time {frames_todo / fps / 3600:.2f} h "
               f"(MANO GT and file writing add some on top)")
 
-        layers, means = build_mano_layers(cfg.mano_dir)
+    layers, means = build_mano_layers(cfg.mano_dir)
     all_rows, failures = [], []
     try:
         with tqdm(total=len(todo), desc="sequences", unit="seq", smoothing=0) as pbar:
@@ -355,7 +357,8 @@ def run_all(cfg):
                         tqdm.write(f"[warn] {seq.key}: {w}")
                 except Exception as e:
                     failures.append((seq.key, repr(e)))
-                    tqdm.write(f"[FAIL] {seq.key}: {e!r}")
+                    # Print the stack too
+                    tqdm.write(f"[FAIL] {seq.key}: {e!r}\n{traceback.format_exc()}")
                 pbar.update(1)
                 tqdm.write(f"[seq] {seq.key} {time.perf_counter() - t0:.1f}s")
     except KeyboardInterrupt:

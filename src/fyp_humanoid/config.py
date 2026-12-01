@@ -78,8 +78,8 @@ class Config:
 
 @dataclass(frozen=True)
 class TrainConfig:
-    window: int = 64
-    stride: int = 32                 # inference window stride (overlap-add)
+    window: int = 128                # §5: T = 128 frames at 30 Hz
+    stride: int = 64                  # inference window stride (overlap-add)
     batch: int = 128
     steps: int = 2000
     lr: float = 1e-3
@@ -97,9 +97,10 @@ class TrainConfig:
     fc_norm: bool = True
     pretrain_steps: int = 0
     # synthetic corruption (§5.2)
-    gap_len: tuple = (1, 60)         # matches make_window's default gap_len=(1,60) per Methodology §5.1
+    gap_len: tuple = (5, 60)         # §5: contiguous occlusions of 5-60 frames (also the range of mined runs that are used)
     n_gaps: int = 2                  # §5.1 says up to 60-frame gaps, ~2 windows per clip
     outlier_p: float = 0.2
+    outlier_len: tuple = (1, 1)      # §5: isolated single-frame spikes
     noise_mm: tuple = (2.0, 12.0)    # §5.2 Gaussian depth/triangulation noise range
     # model sizes
     d_model: int = 128

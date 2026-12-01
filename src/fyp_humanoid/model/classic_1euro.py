@@ -3,6 +3,10 @@
 `make_window` already supplies the linear interpolation (`batch["base"]`), so
 this baseline only applies a One-Euro filter per joint-coordinate.
 
+The sequences are processed OFFLINE, so by default (`bidirectional=True`) the filter is run forward and backward in time
+and the two passes are averaged; this cancels the lag of the causal filter, which would otherwise be a strawman against a
+bidirectional refiner. `bidirectional=False` gives the plain causal One-Euro.
+
 Hyperparameters (Optuna):
     min_cutoff   (Hz)   — low = smoother, high = more responsive
     beta         (-)    — velocity coupling; 0 = plain low-pass
@@ -36,7 +40,7 @@ def one_euro(x, dt, min_cutoff, beta, d_cutoff):
     a_d = _smoothing_factor(dt, d_cutoff)
 
     for i in range(1, T):
-        dx = (x[i] - x_hat) / dt
+        dx = (x[i] - x[i - 1]) / dt                       # Casiez et al.: derivative of the RAW signal
         dx_hat = a_d * dx + (1.0 - a_d) * dx_hat
         cutoff = min_cutoff + beta * np.abs(dx_hat)
         a = _smoothing_factor(dt, cutoff)
@@ -48,8 +52,8 @@ def one_euro(x, dt, min_cutoff, beta, d_cutoff):
 class OneEuroBaseline(Baseline):
     name = "linear_1euro"
 
-    def __init__(self, min_cutoff=1.0, beta=0.05, d_cutoff=1.0, dt=1.0 / 30.0):
-        super().__init__(min_cutoff=min_cutoff, beta=beta, d_cutoff=d_cutoff, dt=dt)
+    def __init__(self, min_cutoff=1.0, beta=0.05, d_cutoff=1.0, dt=1.0 / 30.0, bidirectional=True):
+        super().__init__(min_cutoff=min_cutoff, beta=beta, d_cutoff=d_cutoff, dt=dt, bidirectional=bool(bidirectional))
 
     def predict(self, batch):
         base = batch["base"]
@@ -58,13 +62,12 @@ class OneEuroBaseline(Baseline):
             base = base[None]
 
         B, T, J3 = base.shape
-        # (B, T, 63) -> (B*63, T) -> filter -> back
-        flat = base.reshape(B, T, -1).transpose(0, 2, 1).reshape(-1, T)   # (B*63, T)
-        out_flat = np.empty_like(flat)
-        for i in range(flat.shape[0]):
-            out_flat[i] = one_euro(
-                flat[i], self.params["dt"],
-                self.params["min_cutoff"], self.params["beta"], self.params["d_cutoff"],
-            )
-        out = out_flat.reshape(B, J3, T).transpose(0, 2, 1)                # (B, T, 63)
+        # (B, T, 63) -> (T, B*63): one vectorised pass over all series (a per-series Python loop is ~100x slower)
+        flat = base.transpose(1, 0, 2).reshape(T, B * J3)
+        p = self.params
+        out = one_euro(flat, p["dt"], p["min_cutoff"], p["beta"], p["d_cutoff"])
+        if p.get("bidirectional", True):
+            back = one_euro(flat[::-1], p["dt"], p["min_cutoff"], p["beta"], p["d_cutoff"])[::-1]
+            out = 0.5 * (out + back)
+        out = out.reshape(T, B, J3).transpose(1, 0, 2)                  # (B, T, 63)
         return out[0] if squeeze else out

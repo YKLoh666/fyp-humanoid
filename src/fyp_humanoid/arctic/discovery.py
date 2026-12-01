@@ -70,6 +70,8 @@ def freeze_splits(cfg, seqs):
         changed = [k for k in cur if k in old and old[k] != cur[k]]
         assert not changed, f"split changed for {changed[:5]}; delete {path} only if you accept re-doing the evaluation"
         cur = {**old, **cur}
+        if cur == old:                       # nothing new: do not rewrite (every shard calls this at start-up)
+            return
     atomic_write_text(path, json.dumps(cur, indent=1, sort_keys=True))
 
 

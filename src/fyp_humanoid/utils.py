@@ -23,6 +23,15 @@ def interp_linear(x, valid):
     return np.stack([np.interp(idx, idx[valid], x[valid, c]) for c in range(x.shape[1])], 1)
 
 
+def mpjpe_mm(pred, gt, ok):
+    """Masked MPJPE in mm. pred, gt (..., 63) in metres; ok (...) weights. Mean over scored frames of the MEAN OVER JOINTS of the
+    per-joint L2 distance. (np.linalg.norm over the 63 axis is NOT MPJPE: it is ~sqrt(21) times larger.)"""
+    d = (np.asarray(pred, float) - np.asarray(gt, float)).reshape(*np.shape(pred)[:-1], 21, 3)
+    err = np.linalg.norm(d, axis=-1).mean(-1)
+    ok = np.asarray(ok, float)
+    return float((err * ok).sum() / (ok.sum() + 1e-9) * 1000.0)
+
+
 def observed_span(valid):
     """Boolean mask of the frames from the first to the last observed frame (inclusive); all False if none is observed.
     Frames outside it would have to be EXTRAPOLATED, which no method here does."""
@@ -48,7 +57,7 @@ def md5_short(text: str, n: int = 10) -> str:
 def atomic_write_text(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")     # unique per process: parallel shards must not share a temp file
     tmp.write_text(text)
     os.replace(tmp, path)
 

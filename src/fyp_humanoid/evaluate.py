@@ -12,7 +12,7 @@ Lengths in cm; jitter in cm/frame^2. Aggregation: per-sequence-side values, boot
 import numpy as np
 import pandas as pd
 
-from .constants import FINGERTIPS_INDICES, INDEX_TIP, THUMB_TIP, WRIST
+from .constants import FINGERTIP_INDICES as FINGERTIPS_INDICES, INDEX_TIP, THUMB_TIP, WRIST
 from .utils import runs
 
 GAP_BINS = ((1, 5), (6, 15), (16, 30), (31, 10 ** 9))

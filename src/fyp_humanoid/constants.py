@@ -48,7 +48,7 @@ def _lazy_mano_faces(mano_dir=None):
                 "MANO faces requested but no mano_dir was given and MANO_DIR is not set. "
                 "Call `mano_hand_faces(cfg.mano_dir)` first, or export MANO_DIR."
             )
-        with open(os.path.join(str(mano_dir), "MANO_RIGHT.pkl"), "rb") as f:
+        with open(os.path.join(str(mano_dir), "mano", "MANO_RIGHT.pkl"), "rb") as f:
             mano = pickle.load(f, encoding="latin1")
         _MANO_FACES = np.asarray(mano["f"], np.int32)
     return _MANO_FACES
