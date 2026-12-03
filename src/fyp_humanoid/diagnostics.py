@@ -11,7 +11,7 @@ from .utils import runs
 
 def side_stats(P, G):
     """P, G: (n,21,3) camera frame, NaN where missing. Lengths in cm except *_mm."""
-    det, gv = np.isfinite(P[:, 0, 0]), np.isfinite(G[:, 0, 0])
+    det, gv = np.isfinite(P).all((1, 2)), np.isfinite(G).all((1, 2))
     m = det & gv
     row = dict(n_frames=len(P), n_gt=int(gv.sum()), n_matched=int(m.sum()),
                det_rate=float(m.sum() / max(1, gv.sum())))

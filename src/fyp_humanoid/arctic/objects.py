@@ -33,20 +33,14 @@ def _mesh_dir(cfg, object_name):
 
 
 def _top_vertex_mask(obj_dir, n_verts):
-    """Boolean (V,) mask of the articulated (top) part, or None if it cannot be determined (-> treated as rigid).
-    The part label of 'top' is found by matching the vertex count of top.obj, not by assuming 1 or 2."""
-    import trimesh
-    pp, tp = obj_dir / "parts.json", obj_dir / "top.obj"
-    if not pp.exists() or not tp.exists():
-        return None
-    parts = np.asarray(json.loads(pp.read_text())).reshape(-1)
-    if len(parts) != n_verts:
-        return None
-    n_top = len(trimesh.load(str(tp), process=False, force="mesh").vertices)
-    for lab in np.unique(parts):
-        if int((parts == lab).sum()) == n_top:
-            return parts == lab
-    return None
+    """ARCTIC official convention: parts.json 0=top, 1=bottom on mesh.obj."""
+    path = obj_dir / "parts.json"
+    if not path.exists():
+        raise ValueError(f"missing articulation part labels: {path}")
+    parts = np.asarray(json.loads(path.read_text())).reshape(-1)
+    if len(parts) != n_verts or not np.isin(parts, [0, 1]).all():
+        raise ValueError(f"invalid articulation part labels: {path}")
+    return parts == 0
 
 
 def _RAW_LOADER(seq, cfg):
@@ -72,7 +66,7 @@ def _RAW_LOADER(seq, cfg):
     return base_verts, faces, _top_vertex_mask(obj_dir, len(base_verts)), np.asarray(poses, np.float64)
 
 
-def load_object_sequence(seq, n, cam_R, cam_T, cfg):
+def load_object_sequence(seq, n, cam_R, cam_T, cfg, indices=None):
     """Return dict(verts=[n,V,3] float32 in CAM frame, faces=[F,3]) or None.
 
     cam_R, cam_T:  per-frame world->cam extrinsics, (n,3,3), (n,3).
@@ -82,7 +76,7 @@ def load_object_sequence(seq, n, cam_R, cam_T, cfg):
     if base_verts is None or poses is None:
         return None
     n = min(n, len(poses))
-    poses = poses[:n]
+    poses = poses[:n] if indices is None else poses[indices]
     angle, R_obj, t_obj = poses[:, 0], Rot.from_rotvec(poses[:, 1:4]).as_matrix(), poses[:, 4:7] * MM
     R_arti = Rot.from_rotvec(angle[:, None] * ARTI_AXIS[None]).as_matrix() if top is not None else None
 

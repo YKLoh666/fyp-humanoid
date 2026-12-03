@@ -1,78 +1,151 @@
-# fyp_humanoid
+# Egocentric hand motion refinement
 
-Temporal refinement of WiLoR hand trajectories on ARCTIC egocentric video: denoising, outlier correction and gap
-filling, so the output is usable as a demonstration for motion retargeting. The refiner is trained and scored against
-ARCTIC GT and compared with a ladder of classical baselines.
+Supervised temporal refinement of frozen WiLoR predictions using ARCTIC egocentric
+(view 0) videos. The output is a metric, wrist-relative 21-joint hand sequence.
+Global wrist translation and robotic retargeting are outside this project’s scope.
 
-## Install
+## Setup
 
 ```bash
-pip install -e ".[dev,tune]"         # core: numpy, scipy, pandas, torch, tqdm; dev: pytest; tune: optuna
-pip install -e ".[pipeline]"         # opencv, smplx, plotly (dataset building and visualisation)
-pip install wilor-mini               # WiLoR inference (only needed by scripts/01)
+uv sync --group dev
 ```
 
-Paths: `ARCTIC_ROOT` (the folder holding `raw_seqs/`, `cropped_images/`, ...), `MANO_DIR`, `WORK_DIR` environment
-variables, or the `--data-root / --mano-dir / --work-dir` flags.
+Python 3.10 is required. Set `ARCTIC_ROOT`, `MANO_DIR` and `WORK_DIR` if the data,
+MANO models or working directory are outside the default paths in `config.py`.
+Dataset extraction needs the WiLoR models; overlays need FFmpeg. Existing detection
+caches are retained in `work/dets/`.
 
 ## Workflow
 
-| Step | Command | Output |
-|---|---|---|
-| 1. Extract | `uv run scripts/01_build_dataset.py --dry-run` then `--cap 12` (add `--shard i/m` to parallelise) | `work/seqs/sXX/<seq>.npz`, `work/index.csv` |
-| 2. Tune classical baselines (dev subjects only) | `uv run scripts/02_tune_baselines.py` (Bayesian search; `--search grid` for the old grid) | `work/baselines.json`, `work/results/baseline_*.csv` |
-| 3. Train refiners | `uv run scripts/03_train.py --model fc` / `--model transformer` (options: `--acc-weight`, `--gap-mode mask_token`, `--pretrain-steps`, `--fc-hidden`; see docs/MODELS.md) | `work/models/*.pt` |
-| 4. Evaluate | `uv run scripts/04_evaluate.py --split val --models work/models/*.pt` | `work/results/table_val.txt`, CSVs |
-| 4b. Baselines on all dev subjects | `uv run scripts/04_evaluate.py --split dev` | `work/results/table_dev.txt` (learned models would be optimistic here) |
-| 5. Final test (once) | `uv run scripts/04_evaluate.py --split test --final --models ...` | `work/results/table_test.txt`, lock file |
-| 6. Inspect | `uv run scripts/05_visualise.py --seq s09/box_use_01 --methods raw kalman_rts` | HTML viewer + H.264 overlay |
+The numbered scripts share the same configuration and training/evaluation functions.
+Each script’s `--help` lists its options.
 
-Step 1 runs a speed benchmark first and prints the estimated time; a tqdm bar shows the live ETA. It is resumable:
-finished sequences and cached detections are skipped.
+```bash
+# Inspect videos and build paired camera-space data.
+uv run scripts/01_build_dataset.py --dry-run
+uv run scripts/01_build_dataset.py --cap 12 --shards 1
+uv run hand-motion audit --output work/refinement/audit
+
+# Optuna: 20 validation trials per tunable classical method.
+uv run scripts/03_tune_baseline.py --trials 20
+
+# Optuna: 20 trials per architecture, then freeze settings and retrain each winner.
+uv run scripts/04_train_models.py --config configs/default.yaml --trials 20
+
+# Evaluate the selected methods; results are printed and saved under work/results/eval.
+uv run scripts/05_evaluate.py --split test
+
+# Inspect validation instead, without using test performance to select settings.
+uv run scripts/05_evaluate.py --split val --output work/results/eval_val
+
+# Optional qualitative comparison for a validation recording.
+uv run hand-motion visualise --split val --sequence s07/scissors_grab_01 --checkpoint work/refinement/models/mk_tcn/best.pt --checkpoint work/refinement/models/vanilla_tcn/best.pt --checkpoint work/refinement/models/smoothnet/best.pt --filters work/refinement/baselines/filters.json --output work/refinement/visualisation
+```
+
+Script 03 saves `work/refinement/baselines/filters.json`, parameter-selection details,
+Optuna studies/trial tables, and validation metrics. Raw, linear and Hermite/SLERP
+have no free parameters; moving-average window and Savitzky–Golay window/order
+are selected by validation recording-macro MPJPE20.
+
+Script 04 tunes **MK-TCN, vanilla TCN and adapted SmoothNet** by default. Use
+`--models mk_tcn` to run one architecture. Each trial and final training run uses
+up to 100 epochs with early stopping patience 15; `--epochs`, `--patience` and
+`--batch` explicitly override those values. The default configuration is included
+as the first trial when it belongs to the search space. Settings are written to
+`work/refinement/models/selected/<model>.yaml` before fresh final training.
+Final checkpoints are `work/refinement/models/<model>/best.pt`; `best_model.json`,
+`best.yaml` and `best.pt` at the model root identify the validation winner. Selected parameters are persisted before final retraining on training subjects;
+validation remains available for model selection and early stopping.
+
+Script 05 discovers those three final checkpoints and the saved classical settings.
+Use `--models-dir`, repeat `--checkpoint`, or supply `--filters` for other runs.
+`--classical-only` evaluates the classical ladder alone. It saves metric CSVs,
+coverage, per-subject/object/recording results, paired intervals, evaluation metadata
+and **`summary.txt`**, and prints the same report to the terminal.
+
+Studies resume with the same recording lists, config and search space. Completed
+final training is reused; incomplete final directories are not overwritten. Use a
+new output directory if changing a finalized search or its budget/selection. The
+reported winner has the lowest validation MPJPE found within the stated trial budget.
+
+YAML overrides `RefinementConfig` defaults. Set `augmentation: true` for the
+augmentation comparison; zero `noise_mm` then selects severity from training data.
+Use `uv run hand-motion train --config <ablation.yaml> --output <new-run>` for a
+fixed-configuration run without tuning. Loss weights and `use_mask` /
+`use_confidence` implement controlled ablations. Keep these settings fixed across
+an ablation ladder rather than retuning every row.
+
+## Add external occlusion annotations
+
+```bash
+uv run hand-motion annotate --output work/occlusion
+```
+
+This enriches existing paired files with separate object/other-hand occlusion,
+unknown/ambiguous and out-of-frame labels, without rerunning WiLoR or replacing
+predictions/GT. Inspect `work/occlusion/previews/index.html` for projected geometry
+and colored GT labels, then rerun evaluation to generate `occlusion.csv` and
+`occlusion_counts.csv`. The results notebook includes the new breakdowns.
+The labels measure external-mesh blocking of internal-joint rays, not self-visibility.
+
+For the controlled sampling comparison, use `hand-motion train` with the same
+selected configuration, add `--occlusion-balanced`, and choose a new output directory.
+Keep all other settings fixed. GT geometry labels affect training sampling only;
+the 85-dimensional input and inference procedure stay the same.
+
+## Read results visually
+
+Open [notebooks/02_results.ipynb](notebooks/02_results.ipynb) and run all cells.
+Set `RESULTS_DIR` in the first code cell to the evaluation folder you want to
+inspect (default: `work/results/eval`). The notebook includes compact comparison
+tables, accuracy/motion plots, gap-length breakdowns, paired differences, coverage,
+per-subject results, PCK curves and validation training curves. `SUBSET` selects
+common, detected or native support; these comparisons keep their own eligibility.
+
+The notebook also writes **`<evaluation-folder>/report.html`**, a self-contained
+report with embedded figures, and individual PNGs under `figures/`. The HTML can be
+opened without Jupyter or internet access. The `.py` companion uses notebook cell
+markers for VS Code/Jupytext. No model retraining is required.
 
 ## Layout
 
+| Files | Responsibility |
+|---|---|
+| `scripts/01_build_dataset.py`, `scripts/02_check_raycast.py` | Retained extraction and geometry diagnostics |
+| `arctic/`, `build.py`, `extract.py`, `wilor_infer.py`, `geometry.py`, `visibility.py` | ARCTIC/MANO/WiLoR extraction and cache reuse |
+| `config.py`, `configs/default.yaml` | Paths, fixed subject split and refinement settings |
+| `data.py`, `audit.py` | Paired recordings, provenance audit, preprocessing and halo sampling |
+| `model/tcn.py`, `losses.py`, `train.py` | MK-TCN, learned baselines, masked losses and training/inference |
+| `metrics.py`, `evaluate.py` | Classical baselines, sequence metrics, coverage and NPZ export |
+| `tuning.py`, `cli.py`, `viz.py` | Shared Optuna searches, command entry points, HTML and video |
+| `tests/test_refinement.py` | Geometry, masks, losses, support, inference equivalence and export tests |
+
+## Data and protocol
+
+Train subjects: **s01, s02, s04, s06, s08**. Validation: **s07**. Test:
+**s05, s10**. Excluded: **s03, s09**. The test subjects have prior exploratory
+exposure and are not an untouched holdout.
+
+Paired files are `work/seqs/<subject>/<sequence>.npz`. They contain
+`{left,right}_pred_cam`, `{left,right}_gt_cam` (T × 21 × 3, metres),
+`{left,right}_pred_conf`, camera rotations/intrinsics, original `frame_indices`,
+`annotation_indices`, timestamps and JSON `meta`. Annotation indices are RGB
+filename indices minus the subject’s ARCTIC `ioi_offset`; array index is not the
+original frame number. Schema 5 verifies this mapping and records per-source occlusion knowledge.
+Earlier paired files can be enriched with the annotation command. Incomplete predictions are
+unavailable; unsupported exported refinements are NaN.
+
+The default MK-TCN has 216,892 parameters and a 31-frame receptive field. Training
+uses 61-frame inputs and supervises the central 31 frames. Inputs have 85 channels:
+63 initialized coordinates, 21 availability flags and one hand-level confidence.
+GT visibility never enters the model. Offline interpolation may use observations
+beyond the network’s receptive field.
+
+See [methodology](METHODOLOGY.md), [model details](docs/MODELS.md),
+[evaluation protocol](docs/PROTOCOL.md) and [implementation findings](docs/IMPLEMENTATION_NOTES.md).
+The refactor was checked on seven repaired paired recordings; it does not establish
+full-dataset performance or replace final training and evaluation.
+
+```bash
+uv run pytest -q
 ```
-src/fyp_humanoid/
-  config.py          Config (extraction, splits, paths) and TrainConfig (model/training)
-  constants.py       joint order, ARCTIC -> OpenPose map, MANO tip vertices
-  arctic/            discovery.py (folder structure, sequences, subject split) and gt.py (MANO -> joints)
-  wilor_infer.py     WiLoR-mini wrapper with read-ahead and slim outputs
-  geometry.py        crop camera -> ego camera (K, box_scale, crop-ray rotation), frame conversion
-  extract.py         detections -> per-hand arrays
-  build.py           per-sequence builder, time estimate, resumable run
-  diagnostics.py     per-sequence extraction statistics
-  data.py            Sample, QA rule, windows with synthetic gaps/outliers
-  baselines.py       Hampel gate, interpolation, Savitzky-Golay, Kalman + RTS, grid search
-  tuning.py          Optuna TPE search: continuous ranges, stratified subsample, parallel, early stopping
-  models.py          window-FC and transformer refiners (zero-initialised residual heads)
-  train.py           training loop, overlap-add inference, checkpoints
-  evaluate.py        scoring groups, retargeting metrics, sequence-level bootstrap
-  ladder.py          builds and runs the full set of methods
-  viz.py             Plotly comparison viewer, H.264 overlay video
-scripts/             01 build, 02 tune, 03 train, 04 evaluate, 05 visualise
-tests/               unit tests plus an end-to-end smoke test of scripts 02-04 on fake data
-notebooks/           exploration in percent-script format
-docs/                experiment protocol
-third_party/arctic   The arctic dataset repository with data folder
-```
-
-## Data format (`work/seqs/<subject>/<seq>.npz`)
-
-Index `i` is frame `i`. Camera frame is the ARCTIC ego camera (x right, y down, z forward), metres, OpenPose-21 order.
-Missing hands are NaN. For each side `left_` / `right_`:
-
-| Key | Shape | Meaning |
-|---|---|---|
-| `pred_cam`, `pred_world` | (T,21,3) | WiLoR joints with the validated geometry (`K_ego`, box_scale 2.5, crop-ray rotation) |
-| `gt_cam`, `gt_world` | (T,21,3) | ARCTIC GT joints from MANO |
-| `valid` | (T,) | hand detected |
-| `conf`, `box`, `crop_angle`, `n_cands` | (T,), (T,4), (T,), (T,) | detection features (no GT) |
-| `kp_root`, `hand_pose`, `global_orient`, `betas` | | WiLoR outputs (`hand_pose` is absolute; GT `gt_pose_abs` = pose + hand mean) |
-
-Shared: `cam_R`, `cam_T` (world-to-camera, per frame), `K`, `meta` (JSON: subject, sequence, split, config, warnings).
-
-## Evaluation design
-
-See `docs/PROTOCOL.md`. In short: scoring is split into observed / outlier / gap frames (gaps by length, never frames
-where the hand is far out of view); all classical parameters are tuned on dev subjects; the test subjects run once.

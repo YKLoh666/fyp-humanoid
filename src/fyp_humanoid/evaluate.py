@@ -1,173 +1,323 @@
-"""Scoring for the baseline ladder. One function scores any method's output; metrics are split into groups so the
-source of a gain is visible:
+"""Assembled-sequence baselines, evaluation, coverage and NPZ export."""
 
-  obs   observed frames whose raw wrist error is <= outlier_thr  -> smoothing gain
-  out   observed frames whose raw wrist error  > outlier_thr     -> outlier correction
-  (obs/out only count frames whose GT wrist is in/near view: a detection while the hand is out of view is not scored)
-  gap   undetected frames where GT is in/near view (split by gap length) -> gap filling
-        (frames with the hand far out of view are never scored)
+import json
+from dataclasses import asdict
+from pathlib import Path
 
-Outlier membership uses GT on the RAW prediction, so it is the same for every method.
-Lengths in cm; jitter in cm/frame^2. Aggregation: per-sequence-side values, bootstrap over sequences."""
 import numpy as np
-import pandas as pd
+from scipy.interpolate import CubicHermiteSpline
+from scipy.signal import savgol_filter
+from scipy.spatial.transform import Rotation, Slerp
 
-from .constants import FINGERTIP_INDICES as FINGERTIPS_INDICES, INDEX_TIP, THUMB_TIP, WRIST
-from .utils import runs
-
-GAP_BINS = ((1, 5), (6, 15), (16, 30), (31, 10 ** 9))
-
-
-def _label(lo, hi):
-    return f"gap{lo}+" if hi >= 10 ** 9 else f"gap{lo}-{hi}"
-
-
-def _triples(m):
-    """Frames t where t, t+1, t+2 are all True: aligned with second differences (length T-2)."""
-    return m[:-2] & m[1:-1] & m[2:]
+from .constants import SIDES
+from .data import prepare, relative
+from .geometry import estimate_wrist_rotation_from_joints
+from .metrics import paired_intervals, pose_metrics, summarize
+from .train import predict
+from .visibility import occlusion_groups
 
 
-def _acc(w):
-    return w[2:] - 2 * w[1:-1] + w[:-2]
+def classical(data, name, window=7):
+    parameters = window if isinstance(window, dict) else {"window": window}
+    window = int(parameters.get("window", 7))
+    if window < 1 or window % 2 == 0:
+        raise ValueError("classical window must be a positive odd number")
+    polyorder = int(parameters.get("polyorder", 2))
+    if name == "savgol" and not 0 <= polyorder < window:
+        raise ValueError("Savitzky–Golay polyorder must be smaller than its window")
+    pose = data["initialized"].copy()
+    if name == "raw":
+        pose[~data["available"]] = np.nan
+    elif name == "moving_average":
+        padded = np.pad(pose, ((window // 2, window // 2), (0, 0), (0, 0)), mode="edge")
+        pose = np.stack([padded[i : i + window].mean(0) for i in range(len(pose))])
+    elif name == "savgol":
+        length = min(window, len(pose) if len(pose) % 2 else len(pose) - 1)
+        if length > polyorder:
+            pose = savgol_filter(pose, length, polyorder, axis=0)
+    elif name == "hermite":
+        anchors = np.flatnonzero(data["available"].all(-1))
+        if len(anchors) > 1:
+            observed = pose[anchors]
+            frames = estimate_wrist_rotation_from_joints(observed)
+            local = np.einsum("tjc,tcd->tjd", observed, frames).reshape(len(anchors), 63)
+            tangents = np.gradient(local, anchors, axis=0)
+            times = np.arange(len(pose)).clip(anchors[0], anchors[-1])
+            interpolated = CubicHermiteSpline(anchors, local, tangents)(times).reshape(-1, 21, 3)
+            rotations = Slerp(anchors, Rotation.from_matrix(frames))(times).as_matrix()
+            pose = np.einsum("tjc,tdc->tjd", interpolated, rotations)
+    elif name != "linear":
+        raise ValueError(f"unknown baseline {name}")
+    pose[:, 0] = 0
+    return pose
 
 
-def _nanmean(x):
-    return float(np.mean(x)) if len(x) else np.nan
+def evaluate(recordings, config, models=None, filters=None, strata=None):
+    models = models or {}
+    filters = filters or {"moving_average": 7, "savgol": 7}
+    rows, coverage = [], []
+    for recording in recordings:
+        for side in range(2):
+            data = prepare(recording, side, config)
+            gt = data["target"] / config.scale
+            detected = data["available"].all(-1)
+            valid_gt_frame = data["gt_valid"].all(-1)
+            track_ok = detected.sum() >= config.min_detections
+            # Dataset denominator is measured before excluding any track.
+            for name in ["raw", "linear", "hermite", *filters, *models]:
+                native_support = (
+                    prepare(recording, side, models[name][1])["native"]
+                    if name in models
+                    else data["native"]
+                )
+                output_valid = detected if name == "raw" else native_support.all(-1) & track_ok
+                coverage.append(
+                    {
+                        "recording": recording.key,
+                        "side": SIDES[side],
+                        "method": name,
+                        "gt_frames": int(valid_gt_frame.sum()),
+                        "valid_outputs": int((output_valid & valid_gt_frame).sum()),
+                        "track_included": bool(track_ok),
+                        "unsupported_frames": int((~output_valid & valid_gt_frame).sum()),
+                    }
+                )
+            if not track_ok:
+                continue
+            outputs = {
+                name: classical(data, name, filters.get(name, 7))
+                for name in ("raw", "linear", "hermite", *filters)
+            }
+            for name, (model, model_config) in models.items():
+                own = prepare(recording, side, model_config)
+                outputs[name] = predict(model, own["features"], model_config)
+            common = data["common"] & data["gt_valid"]
+            gap_lengths = np.zeros(len(gt), dtype=int)
+            from .utils import runs
+
+            for start, end in runs(~detected):
+                gap_lengths[start:end] = end - start
+            speed = np.full(len(gt), np.nan)
+            valid_speed = data["gt_valid"][1:, 1:].all(-1) & data["gt_valid"][:-1, 1:].all(-1)
+            speed[1:] = np.where(
+                valid_speed,
+                np.linalg.norm(np.diff(gt[:, 1:], axis=0), axis=-1).mean(-1) * 30000,
+                np.nan,
+            )
+            for name, output in outputs.items():
+                native = data["native"] & data["gt_valid"]
+                if name in models:
+                    native = prepare(recording, side, models[name][1])["native"] & data["gt_valid"]
+                subsets = {
+                    "detected": common & detected[:, None],
+                    "gaps": common & ~detected[:, None],
+                    "common": common,
+                    "native": native,
+                }
+                for low, high in ((1, 3), (4, 5), (6, 10)):
+                    subsets[f"gap_{low}_{high}"] = (
+                        common & ((gap_lengths >= low) & (gap_lengths <= high))[:, None]
+                    )
+                if strata is not None:
+                    for feature, values in (
+                        ("confidence", recording.confidence[:, side]),
+                        ("speed", speed),
+                    ):
+                        bins = np.digitize(values, strata[feature])
+                        for index, label in enumerate(("low", "medium", "high")):
+                            group = np.isfinite(values) & (bins == index)
+                            if feature == "confidence":
+                                group &= detected
+                            subsets[f"{feature}_{label}"] = common & group[:, None]
+                if recording.visibility is not None and recording.visibility_known is not None:
+                    known = recording.visibility_known[:, side]
+                    if recording.physical_occlusion is not None:
+                        subsets["physical_occluded"] = (
+                            common & known & recording.physical_occlusion[:, side]
+                        )
+                    subsets["known_visible"] = common & known & (recording.visibility[:, side] == 1)
+                subsets.update(
+                    {
+                        key: common & group
+                        for key, group in occlusion_groups(recording, side).items()
+                    }
+                )
+                for subset, mask in subsets.items():
+                    if name == "raw" and subset not in (
+                        "detected",
+                        "occluded_detected",
+                        "clear_detected",
+                    ):
+                        continue
+                    row = pose_metrics(output, gt, mask, recording.rotations, left=side == 0)
+                    rows.append(
+                        dict(
+                            recording=recording.key,
+                            subject=recording.subject,
+                            object=recording.name.split("_")[0],
+                            side=SIDES[side],
+                            method=name,
+                            subset=subset,
+                            frames=int(mask[:, 1:].any(-1).sum()),
+                            **row,
+                        )
+                    )
+    return rows, coverage
 
 
-def _aperture(J):
-    return np.linalg.norm(J[:, THUMB_TIP] - J[:, INDEX_TIP], axis=-1)
+def write_evaluation(recordings, config, destination, models=None, filters=None, strata=None):
+    import pandas as pd
+
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    rows, coverage = evaluate(recordings, config, models, filters, strata)
+    if not rows:
+        raise ValueError("no eligible evaluation tracks")
+    tracks, recording, summary, subjects = summarize(rows)
+    for name, table in (
+        ("tracks", tracks),
+        ("recordings", recording),
+        ("summary", summary),
+        ("subjects", subjects),
+        ("coverage", pd.DataFrame(coverage)),
+    ):
+        table.to_csv(destination / f"{name}.csv", index=False)
+    counts = (
+        pd.DataFrame(coverage)
+        .groupby("method")[["gt_frames", "valid_outputs", "unsupported_frames"]]
+        .sum()
+    )
+    counts["coverage_percent"] = (
+        100 * counts["valid_outputs"] / counts["gt_frames"].replace(0, np.nan)
+    )
+    counts.to_csv(destination / "coverage_summary.csv")
+    recording.groupby(["object", "method", "subset"]).mean(numeric_only=True).to_csv(
+        destination / "objects.csv"
+    )
+    if strata is not None:
+        (destination / "strata.json").write_text(json.dumps(strata, indent=2))
+    occlusion_names = (
+        "object_occluded",
+        "other_hand_occluded",
+        "externally_clear",
+        "occlusion_unknown",
+        "out_of_frame",
+        "occluded_detected",
+        "occluded_missing",
+        "clear_detected",
+        "clear_missing",
+        "occlusion_mild",
+        "occlusion_moderate",
+        "occlusion_severe",
+    )
+    group_counts = (
+        tracks[tracks.subset.isin(occlusion_names)]
+        .groupby(["method", "subset"])
+        .agg(
+            eligible_hand_frames=("frames", "sum"),
+            recordings_with_frames=(
+                "recording",
+                lambda x: x[tracks.loc[x.index, "frames"] > 0].nunique(),
+            ),
+        )
+    )
+    group_counts.to_csv(destination / "occlusion_counts.csv")
+    summary[summary.subset.isin(occlusion_names)].to_csv(destination / "occlusion.csv", index=False)
+    paired = paired_intervals(recording, "linear")
+    paired.to_csv(destination / "paired.csv", index=False)
+    paired_main = (
+        paired[(paired["metric"] == "mpjpe20") & (paired["subset"] == "common")]
+        if len(paired)
+        else paired
+    )
+    report = (
+        "\n\n".join(
+            (
+                (
+                    "Wrist-relative evaluation (recording macro averages)\n"
+                    "Position/bone: mm; PCK: %; velocity: mm/s; acceleration: mm/s².\n"
+                    "Raw comparisons use detected frames; common and native support are reported separately."
+                ),
+                "All metrics and subsets\n" + summary.to_string(index=False),
+                "Per-subject common-support metrics\n"
+                + subjects[subjects.subset == "common"].to_string(index=False),
+                "Coverage before track exclusions\n" + counts.to_string(),
+                "Paired common MPJPE20 differences from linear (recording bootstrap 95% CI)\n"
+                + paired_main.to_string(index=False),
+            )
+        )
+        + "\n"
+    )
+    (destination / "summary.txt").write_text(report)
+    return summary
 
 
-def _tipdist(J):
-    """Distances from the thumb tip to the other four fingertips_INDICES: (T,4)."""
-    others = [t for t in FINGERTIPS_INDICES if t != THUMB_TIP]
-    return np.stack([np.linalg.norm(J[:, THUMB_TIP] - J[:, t], axis=-1) for t in others], 1)
-
-
-def scored_mpjpe(s, Y):
-    """Mean MPJPE (cm) over frames that are both scored (loss_ok) and present in the output."""
-    G, Yj = s.G.reshape(len(s), 21, 3), np.asarray(Y).reshape(len(s), 21, 3)
-    m = s.loss_ok & np.isfinite(Yj[:, 0, 0]) & np.isfinite(G[:, 0, 0])
-    return float(np.linalg.norm(Yj[m] - G[m], axis=-1).mean() * 100) if m.any() else np.nan
-
-
-def score_sample(s, Y, outlier_thr=0.08, bins=GAP_BINS):
-    """Y: (T,63) method output (NaN where it produced nothing). Returns a flat dict of scalars."""
-    T = len(s)
-    G, Yj, P = s.G.reshape(T, 21, 3), np.asarray(Y, float).reshape(T, 21, 3), s.P.reshape(T, 21, 3)
-    gfin, yfin = np.isfinite(G[:, 0, 0]), np.isfinite(Yj[:, 0, 0])
-    jerr = np.linalg.norm(Yj - G, axis=-1).mean(-1) * 100            # (T,) cm, NaN where either side is missing
-    werr = np.linalg.norm(Yj[:, WRIST] - G[:, WRIST], axis=-1) * 100
-    raw_werr = np.linalg.norm(P[:, WRIST] - G[:, WRIST], axis=-1)    # NaN where undetected
-    with np.errstate(invalid="ignore"):
-        outlier = s.valid & gfin & s.loss_ok & (raw_werr > outlier_thr)
-    obs = s.valid & gfin & s.loss_ok & ~outlier
-    gap = ~s.valid & s.loss_ok & gfin
-    gap_len = np.zeros(T, int)
-    for a, b in runs(~s.valid):
-        gap_len[a:b] = b - a
-
-    row = {}
-    ape_g, ape_y = _aperture(G), _aperture(Yj)
-    td_g, td_y = _tipdist(G), _tipdist(Yj)
-
-    def group(name, mask, extra=False):
-        m = mask & yfin
-        row[f"n_{name}"] = int(m.sum())
-        row[f"{name}_mpjpe"] = _nanmean(jerr[m])
-        row[f"{name}_wrist"] = _nanmean(werr[m])
-        if extra:
-            row[f"{name}_aperture"] = _nanmean(np.abs(ape_y[m] - ape_g[m]) * 100)
-            row[f"{name}_tipdist"] = _nanmean(np.abs(td_y[m] - td_g[m]).mean(1) * 100) if m.any() else np.nan
-
-    group("obs", obs, extra=True)
-    group("out", outlier)
-    group("gap", gap, extra=True)
-    for lo, hi in bins:
-        group(_label(lo, hi), gap & (gap_len >= lo) & (gap_len <= hi))
-
-    # temporal quality of the wrist trajectory (cm/frame^2)
-    wY, wG = Yj[:, WRIST], G[:, WRIST]
-    t_obs = _triples(s.valid & yfin)
-    row["jitter_obs"] = _nanmean(np.linalg.norm(_acc(wY), axis=1)[t_obs] * 100)
-    t_fill = _triples(yfin)
-    row["jitter_filled"] = _nanmean(np.linalg.norm(_acc(wY), axis=1)[t_fill] * 100)
-    t_gt = _triples(s.valid & yfin & gfin)
-    row["accel_err"] = _nanmean(np.linalg.norm(_acc(wY) - _acc(wG), axis=1)[t_gt] * 100)
-    return row
-
-
-def evaluate_method(samples, outputs):
-    """outputs: {sample.key: (T,63)}. -> DataFrame with one row per hand-sequence."""
-    rows = []
-    for s in samples:
-        rows.append(dict(seq_id=s.seq_id, subject=s.subject, seq=s.seq, side=s.side, **score_sample(s, outputs[s.key])))
-    return pd.DataFrame(rows)
-
-
-# ------------------------------------------------------------------ aggregation with sequence-level bootstrap
-def _per_seq(df, col):
-    return df.dropna(subset=[col]).groupby("seq_id")[col].agg(["sum", "count"])
-
-
-def bootstrap_ci(df, col, n_boot=2000, seed=0, alpha=0.05):
-    """Mean over hand-sequences with a percentile CI from resampling whole sequences (frames within a sequence are
-    far from independent). -> (mean, lo, hi)."""
-    g = _per_seq(df, col)
-    if len(g) == 0:
-        return np.nan, np.nan, np.nan
-    sums, cnts = g["sum"].to_numpy(), g["count"].to_numpy()
-    idx = np.random.default_rng(seed).integers(0, len(g), (n_boot, len(g)))
-    est = sums[idx].sum(1) / cnts[idx].sum(1)
-    return float(sums.sum() / cnts.sum()), *map(float, np.quantile(est, [alpha / 2, 1 - alpha / 2]))
-
-
-def paired_diff_ci(df_a, df_b, col, n_boot=2000, seed=0, alpha=0.05):
-    """mean(a) - mean(b) over the sequences both methods have, resampled together. -> (diff, lo, hi)."""
-    ga, gb = _per_seq(df_a, col), _per_seq(df_b, col)
-    ids = ga.index.intersection(gb.index)
-    if len(ids) == 0:
-        return np.nan, np.nan, np.nan
-    sa, ca = ga.loc[ids, "sum"].to_numpy(), ga.loc[ids, "count"].to_numpy()
-    sb, cb = gb.loc[ids, "sum"].to_numpy(), gb.loc[ids, "count"].to_numpy()
-    idx = np.random.default_rng(seed).integers(0, len(ids), (n_boot, len(ids)))
-    est = sa[idx].sum(1) / ca[idx].sum(1) - sb[idx].sum(1) / cb[idx].sum(1)
-    return float(sa.sum() / ca.sum() - sb.sum() / cb.sum()), *map(float, np.quantile(est, [alpha / 2, 1 - alpha / 2]))
-
-
-def summary_table(results, cols, ref=None, n_boot=2000):
-    """results: {method: DataFrame from evaluate_method}. Long table: mean/CI per method and metric, plus the paired
-    difference to `ref` (negative = better for error metrics)."""
-    rows = []
-    for name, df in results.items():
-        for c in cols:
-            m, lo, hi = bootstrap_ci(df, c, n_boot)
-            row = dict(method=name, metric=c, mean=m, lo=lo, hi=hi,
-                       n_seq=int(df.dropna(subset=[c]).seq_id.nunique()))
-            if ref and name != ref:
-                row["diff"], row["diff_lo"], row["diff_hi"] = paired_diff_ci(df, results[ref], c, n_boot)
-            rows.append(row)
-    return pd.DataFrame(rows)
-
-
-def format_table(long, cols, ci=True):
-    """Wide, printable table in ladder order. ci=True: 'mean [lo, hi]  d=diff [lo, hi]'; ci=False: 'mean (diff)'."""
-    def cell(r):
-        if ci:
-            s = f"{r['mean']:.2f} [{r['lo']:.2f}, {r['hi']:.2f}]"
-            if pd.notna(r.get("diff")):
-                s += f"  d={r['diff']:+.2f} [{r['diff_lo']:+.2f}, {r['diff_hi']:+.2f}]"
-        else:
-            s = f"{r['mean']:.2f}"
-            if pd.notna(r.get("diff")):
-                s += f" ({r['diff']:+.2f})"
-        return s
-    long = long.copy()
-    long["cell"] = long.apply(cell, axis=1)
-    return (long.pivot(index="method", columns="metric", values="cell")
-            .reindex(index=list(dict.fromkeys(long["method"])), columns=list(cols)))
-
-
-DEFAULT_COLS = ["obs_mpjpe", "obs_wrist", "jitter_obs", "out_mpjpe", "gap_mpjpe", "gap_wrist"] + \
-               [_label(lo, hi) + "_mpjpe" for lo, hi in GAP_BINS] + ["obs_aperture", "obs_tipdist", "jitter_filled", "accel_err"]
+def export(recording, model, config, path, checkpoint_path=None):
+    n = len(recording.raw)
+    refined = np.full_like(recording.raw, np.nan)
+    initialized = np.zeros_like(recording.raw)
+    raw_relative = np.full_like(recording.raw, np.nan)
+    available = np.zeros((n, 2, 21), bool)
+    valid_output = np.zeros((n, 2), bool)
+    for side in range(2):
+        data = prepare(recording, side, config)
+        raw_relative[:, side], _ = relative(recording.raw[:, side])
+        available[:, side] = data["available"]
+        pose = predict(model, data["features"], config)
+        if side == 0:
+            pose[..., 0] *= -1
+            data["initialized"][..., 0] *= -1
+        supported = data["native"].all(-1)
+        if data["available"].all(-1).sum() < config.min_detections:
+            supported[:] = False
+        pose[~supported] = np.nan
+        refined[:, side], initialized[:, side], valid_output[:, side] = (
+            pose,
+            data["initialized"],
+            supported,
+        )
+    wrist = recording.raw[:, :, 0].copy()
+    display = np.full_like(wrist, np.nan)
+    for side in range(2):
+        anchors = np.flatnonzero(available[:, side, 0])
+        if len(anchors):
+            for axis in range(3):
+                display[:, side, axis] = np.interp(
+                    np.arange(n), anchors, wrist[anchors, side, axis]
+                )
+        display[~valid_output[:, side], side] = np.nan
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path,
+        joints_raw_camera=recording.raw,
+        joints_raw_relative=raw_relative,
+        joints_initialized_relative=initialized,
+        joints_refined_relative=refined,
+        wrist_raw_camera=wrist,
+        wrist_display_camera=display,
+        detection_confidence=recording.confidence,
+        joint_availability=available,
+        output_valid_mask=valid_output,
+        reconstructed_mask=valid_output & ~available.all(-1),
+        timestamps=recording.timestamps,
+        frame_indices=recording.frame_indices,
+        image_paths=recording.image_paths,
+        intrinsics=recording.intrinsics,
+        meta=json.dumps(
+            {
+                "coordinate_system": "wrist_relative_camera_aligned",
+                "unit": "metre",
+                "hand_order": list(SIDES),
+                "source": recording.key,
+                "context": "TCN receptive field; offline interpolation can use farther anchors",
+                "config": asdict(config),
+                "checkpoint": str(checkpoint_path) if checkpoint_path else None,
+                "fps": 30,
+                "joint_order": "openpose21",
+                "original_handedness_restored": True,
+                "global_wrist_refined": False,
+            }
+        ),
+    )
+    return path

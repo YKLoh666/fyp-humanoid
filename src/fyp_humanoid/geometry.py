@@ -67,7 +67,7 @@ def cam_to_world(P, R, T, mode):
 
 def rotation_matrix_to_6d(R):
     """Zhou et al. 2019 continuous 6D rep. R: [...,3,3] -> [...,6]."""
-    return R[..., :, :2].reshape(R.shape[:-2] + (6,))
+    return R[..., :, :2].swapaxes(-1, -2).reshape(R.shape[:-2] + (6,))
 
 
 def rotation_6d_to_matrix(d6):

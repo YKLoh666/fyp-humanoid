@@ -1,4 +1,4 @@
-"""Build the ARCTIC-ego .npz dataset (schema v3).
+"""Build the ARCTIC-ego .npz dataset (schema v5).
 
 Modes (default = auto-shard):
   (default)     auto-shard into N parallel worker subprocesses

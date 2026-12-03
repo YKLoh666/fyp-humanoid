@@ -1,345 +1,358 @@
-"""data.py
-Samples and windows for the refiner. Everything here is numpy (+ scipy for SLERP).
+"""Paired recordings, wrist-relative preprocessing and context-halo datasets."""
 
-A Sample is one hand of one sequence. Inputs never use GT; GT appears only in `G` / `loss_ok` (targets, scoring).
-Positions are camera-frame metres, flattened to (T, 63) = 21 joints x 3."""
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-from scipy.spatial.transform import Rotation, Slerp
-from tqdm.auto import tqdm
+import torch
+from torch.utils.data import Dataset
 
-from .constants import BONE_PARENTS, IMG_H, IMG_W, SIDES
-from .geometry import estimate_wrist_rotation_from_joints
-from .utils import cached, interp_linear, observed_span, runs
-
-AUX_DIM = 7          # [observed, conf, box cx, box cy, box w, crop angle, n candidates]
-MIN_VALID = 50       # sequence QA: hands detected in fewer frames are excluded (no GT used)
-MAX_DEPTH_M = np.inf  # optional plausibility gate on the wrist depth (m); OFF by default so 'raw' is untouched WiLoR output.
-                      # Pass max_depth=1.5 to test it as an ablation (egocentric hands are within arm's reach).
-BATCH_KEYS = ("x", "base", "base_hs", "gt", "ok")   # arrays stacked into a validation batch (base_hs: B2's Hermite/SLERP prior)
-TRAIN_KEYS = ("x", "base", "gt", "ok")              # training batches skip base_hs (only B2 uses it, and it costs time per window)
-VIS_FRAC = 0.5       # mined per-joint mask -> frame-level: a frame counts as visible if at least this fraction of joints is
-NEAR_MARGIN = 0.1    # a GT wrist within 10% of the image border still counts as "in or near view"
+from .config import Config
+from .constants import SIDES
+from .utils import runs
 
 
 @dataclass
-class Sample:
-    P: np.ndarray        # (T,63) raw WiLoR joints (NaN where not detected)
-    valid: np.ndarray    # (T,) detected
-    aux: np.ndarray      # (T,AUX_DIM)
-    G: np.ndarray        # (T,63) GT (NaN where unavailable)
-    loss_ok: np.ndarray  # (T,) GT finite, GT wrist in/near view, and between the first and last detection: scored/trained
-                         # (frames before the first / after the last detection would need extrapolation, so are never scored)
+class Recording:
     subject: str
-    seq: str
-    side: str
-    split: str = ""
-    vis: np.ndarray = None   # (T,) bool, frame-level mined visibility (§5 raycast + out-of-frame masks); None if not stored
-
-    def __len__(self):
-        return len(self.valid)
-
-    @property
-    def seq_id(self):
-        return f"{self.subject}/{self.seq}"
+    name: str
+    split: str
+    raw: np.ndarray
+    gt: np.ndarray
+    confidence: np.ndarray
+    frame_indices: np.ndarray
+    timestamps: np.ndarray
+    rotations: np.ndarray | None
+    intrinsics: np.ndarray
+    image_paths: np.ndarray
+    metadata: dict
+    visibility: np.ndarray | None = None
+    visibility_known: np.ndarray | None = None
+    physical_occlusion: np.ndarray | None = None
+    object_occlusion: np.ndarray | None = None
+    object_occlusion_known: np.ndarray | None = None
+    hand_occlusion: np.ndarray | None = None
+    hand_occlusion_known: np.ndarray | None = None
+    out_of_frame: np.ndarray | None = None
 
     @property
     def key(self):
-        return f"{self.subject}/{self.seq}/{self.side}"
+        return f"{self.subject}/{self.name}"
 
 
 def load_sequence(path):
-    with np.load(path) as z:
-        d = {k: z[k] for k in z.files if k != "meta"}
-        d["meta"] = json.loads(str(z["meta"]))
-    return d
+    with np.load(path, allow_pickle=False) as archive:
+        result = {key: archive[key] for key in archive.files}
+    key = "meta" if "meta" in result else "metadata"
+    result[key] = json.loads(str(result[key]))
+    return result
 
 
-def bone_lengths(J):
-    """J (..., 21, 3) -> (..., 21) length of the bone from each joint to its parent (entry 0, the wrist, is 0)."""
-    out = np.zeros(J.shape[:-1])
-    for j in range(1, 21):
-        out[..., j] = np.linalg.norm(J[..., j, :] - J[..., BONE_PARENTS[j], :], axis=-1)
+def load_recording(path, cfg=None):
+    cfg = cfg or Config()
+    d = load_sequence(path)
+    meta = d.get("meta", d.get("metadata"))
+    subject, name = meta["subject"], meta.get("seq", meta.get("sequence"))
+    if meta.get("unit", "metre") != "metre" or meta.get("coordinate_system", "camera") != "camera":
+        raise ValueError(f"{path}: camera-frame metres required")
+    split = (
+        "train"
+        if subject in cfg.train_subjects
+        else "val"
+        if subject in cfg.val_subjects
+        else "test"
+        if subject in cfg.test_subjects
+        else "excluded"
+    )
+    if meta.get("split") != split:
+        raise ValueError(f"{path}: subject split disagrees with configuration")
+    if "left_pred_cam" not in d:
+        raise ValueError(
+            f"{path}: expected camera-aligned side_pred_cam arrays; "
+            "rebuild paired GT/geometry from retained detection caches"
+        )
+    raw = np.stack([d[f"{side}_pred_cam"] for side in SIDES], 1)
+    gt = np.stack([d[f"{side}_gt_cam"] for side in SIDES], 1)
+    confidence = np.stack([d[f"{side}_pred_conf"] for side in SIDES], 1)
+    if "frame_indices" not in d:
+        raise ValueError(
+            f"{path}: missing verified frame mapping; rebuild GT from cached detections"
+        )
+    indices, annotation = d["frame_indices"], d["annotation_indices"]
+    intrinsics = d["K"]
+    directory = cfg.data_root / "cropped_images" / subject / name / "0"
+    images = np.asarray([str(directory / f"{int(i):05d}.jpg") for i in indices])
+    if raw.shape != gt.shape or raw.shape[1:] != (2, 21, 3):
+        raise ValueError(f"{path}: expected (T,2,21,3) paired joints")
+    n = len(raw)
+    if confidence.shape != (n, 2) or not n:
+        raise ValueError(f"{path}: invalid confidence shape or empty recording")
+    if len(indices) != n or np.any(np.diff(indices) <= 0):
+        raise ValueError(f"{path}: frame indices must be strictly increasing")
+    misc_path = cfg.data_root / "meta" / "misc.json"
+    offset = meta.get("ioi_offset")
+    if misc_path.exists():
+        reference_offset = json.loads(misc_path.read_text())[subject]["ioi_offset"]
+        if offset is not None and offset != reference_offset:
+            raise ValueError(f"{path}: stored offset disagrees with ARCTIC metadata")
+        offset = reference_offset
+    if offset is None or not np.array_equal(indices - offset, annotation):
+        raise ValueError(f"{path}: missing/incorrect filename/ioi_offset annotation mapping")
+    rotations = d.get("cam_R")
+    ego_path = cfg.data_root / "raw_seqs" / subject / f"{name}.egocam.dist.npy"
+    if rotations is None and ego_path.exists():
+        ego = np.load(ego_path, allow_pickle=True).item()
+        rotations = np.asarray(ego["R_k_cam_np"])[annotation]
+    if rotations is not None and np.shape(rotations) != (n, 3, 3):
+        raise ValueError(f"{path}: malformed camera rotations")
+    timestamps = np.asarray(d.get("timestamps", (indices - indices[0]) / 30), float)
+    if len(timestamps) != n or np.any(np.diff(timestamps) <= 0):
+        raise ValueError(f"{path}: invalid timestamps")
+    # This implementation uses fixed-rate differences and never bridges missing source images.
+    if not np.all(np.diff(indices) == 1) or not np.allclose(np.diff(timestamps), 1 / 30, atol=1e-6):
+        raise ValueError(
+            f"{path}: discontinuous/non-30Hz recording; split/resample it before training"
+        )
+    visibility = (
+        np.stack([d[f"{side}_vis_mask"] for side in SIDES], 1) if "left_vis_mask" in d else None
+    )
+    known = (
+        np.stack([d[f"{side}_visibility_known"] for side in SIDES], 1)
+        if "left_visibility_known" in d
+        else None
+    )
+    physical = None
+    if all(f"{side}_vis_occluded_obj" in d and f"{side}_vis_occluded_hand" in d for side in SIDES):
+        physical = np.stack(
+            [d[f"{side}_vis_occluded_obj"] | d[f"{side}_vis_occluded_hand"] for side in SIDES], 1
+        ).astype(bool)
+    return Recording(
+        subject,
+        name,
+        split,
+        raw.astype(np.float32),
+        gt.astype(np.float32),
+        confidence.astype(np.float32),
+        indices,
+        timestamps,
+        rotations,
+        intrinsics,
+        images,
+        meta,
+        visibility,
+        known,
+        physical,
+        **(
+            {
+                name: np.stack([d[f"{side}_{key}"] for side in SIDES], 1).astype(bool)
+                for name, key in (
+                    ("object_occlusion", "vis_occluded_obj"),
+                    ("object_occlusion_known", "vis_obj_known"),
+                    ("hand_occlusion", "vis_occluded_hand"),
+                    ("hand_occlusion_known", "vis_hand_known"),
+                    ("out_of_frame", "vis_out_of_frame"),
+                )
+            }
+            if "left_vis_obj_known" in d
+            else {}
+        ),
+    )
+
+
+def load_recordings(directory, splits=None, cfg=None):
+    files = sorted(p for p in Path(directory).glob("**/*.npz") if not p.name.endswith(".tmp.npz"))
+    recordings = [load_recording(path, cfg) for path in files]
+    recordings = [
+        r for r in recordings if r.split != "excluded" and (splits is None or r.split in splits)
+    ]
+    if not recordings:
+        raise ValueError(f"no usable paired recordings in {directory}")
+    return recordings
+
+
+def relative(joints, left=False):
+    root_valid = np.isfinite(joints[:, 0]).all(-1)
+    valid = np.isfinite(joints).all(-1) & root_valid[:, None]
+    out = joints - joints[:, :1]
+    out[~valid] = np.nan
+    if left:
+        out[..., 0] *= -1
+    return out, valid
+
+
+def support_mask(available, radius, max_gap):
+    """Per-joint support using only original/synthetically surviving observations."""
+    support = available.copy()
+    for j in range(available.shape[1]):
+        for start, end in runs(~available[:, j]):
+            if (
+                end - start <= max_gap
+                and start > 0
+                and end < len(available)
+                and available[start - 1, j]
+                and available[end, j]
+            ):
+                for t in range(start, end):
+                    support[t, j] = t - (start - 1) <= radius and end - t <= radius
+    return support
+
+
+def initialize(pose, available):
+    out = np.zeros_like(pose)
+    time = np.arange(len(pose))
+    for j in range(21):
+        anchors = np.flatnonzero(available[:, j])
+        if len(anchors):
+            for axis in range(3):
+                out[:, j, axis] = np.interp(time, anchors, pose[anchors, j, axis])
+    out[:, 0] = 0
     return out
 
 
-def bone_template(seq_dir, splits=("train",)):
-    """§2 canonical skeleton: mean bone length (21,) of the GT hands of `splits` (train only, so no val/test leakage). Cached next to the sequences."""
-    paths = [p for p in sorted(seq_dir.glob("s*/*.npz"))]
-
-    def build():
-        acc, n = np.zeros(21), 0
-        for p in paths:
-            d = load_sequence(p)
-            if d["meta"]["split"] not in splits:
-                continue
-            for side in SIDES:
-                G = d[f"{side}_gt_cam"]
-                G = G[np.isfinite(G[:, 0, 0])]
-                if len(G):
-                    acc += bone_lengths(G).sum(0)
-                    n += len(G)
-        if n == 0:
-            raise RuntimeError(f"bone_template: no GT frames in splits {splits}")
-        return acc / n
-    return cached(seq_dir / "_bone_template.pkl", build, dict(files=[p.name for p in paths], splits=list(splits)))
-
-
-def canonicalise_bones(J, template):
-    """J (T, 63) or (T, 21, 3) -> same shape, every bone rescaled to its template length. Bone DIRECTIONS (so joint angles) and the
-    wrist position are unchanged; NaN frames stay NaN."""
-    J3 = np.asarray(J, float).reshape(len(J), 21, 3)
-    out = np.empty_like(J3)
-    out[:, 0] = J3[:, 0]
-    for j in range(1, 21):
-        p = BONE_PARENTS[j]
-        v = J3[:, j] - J3[:, p]
-        out[:, j] = out[:, p] + v / np.clip(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9, None) * template[j]
-    return out.reshape(np.shape(J))
-
-
-def _det_field(d, side, name):
-    """Detector field of one hand. Schema v3 stores them as `{side}_pred_{name}` (build.py); older files as `{side}_{name}`."""
-    for k in (f"{side}_pred_{name}", f"{side}_{name}"):
-        if k in d:
-            return d[k]
-    raise KeyError(f"{side}_pred_{name}")
-
-
-def make_sample(d, side, min_valid=MIN_VALID, max_depth=MAX_DEPTH_M, template=None, mirror_left=False):
-    """One hand-sequence dict (from load_sequence) -> Sample, or None if it fails the QA rule.
-    Optional: detections with wrist depth > max_depth are dropped (set NaN, valid=False, features zeroed) before the QA count;
-    off by default."""
-    P3 = d[f"{side}_pred_cam"]
-    n = len(P3)
-    with np.errstate(invalid="ignore"):
-        too_far = P3[:, 0, 2] > max_depth
-    if too_far.any():
-        P3 = P3.copy()
-        P3[too_far] = np.nan
-    valid = np.isfinite(P3[:, 0, 0])
-    if valid.sum() < min_valid:
-        return None
-    box = np.nan_to_num(_det_field(d, side, "box"))
-    aux = np.stack([valid.astype(float),
-                    np.nan_to_num(_det_field(d, side, "conf")),
-                    (box[:, 0] + box[:, 2]) / 2 / IMG_W, (box[:, 1] + box[:, 3]) / 2 / IMG_H,
-                    (box[:, 2] - box[:, 0]) / IMG_W,
-                    np.nan_to_num(_det_field(d, side, "crop_angle")) / 30.0,
-                    np.nan_to_num(_det_field(d, side, "n_cands")) / 3.0], 1) * valid[:, None]   # undetected/rejected frames: all zeros
-    G3 = d[f"{side}_gt_cam"]
-    w = G3[:, 0]
-    z = np.where(w[:, 2] > 0, w[:, 2], 1.0)
-    uv = (w @ d["K"].T)[:, :2] / z[:, None]
-    near = ((uv[:, 0] > -NEAR_MARGIN * IMG_W) & (uv[:, 0] < (1 + NEAR_MARGIN) * IMG_W)
-            & (uv[:, 1] > -NEAR_MARGIN * IMG_H) & (uv[:, 1] < (1 + NEAR_MARGIN) * IMG_H) & (w[:, 2] > 0))
-    gfin = np.isfinite(G3[:, 0, 0])
-    loss_ok = gfin & near & observed_span(valid)       # decided on the original (un-mirrored) geometry
-    vis = None
-    if f"{side}_vis_mask" in d:
-        vis = np.asarray(d[f"{side}_vis_mask"]).reshape(n, 21).mean(1) >= VIS_FRAC
-    if mirror_left and side == "left":                 # §2.1: left hands -> right-hand convention (x <- -x)
-        P3, G3 = P3.copy(), G3.copy()
-        P3[..., 0] *= -1
-        G3[..., 0] *= -1
-        aux[:, 2] = np.where(valid, 1.0 - aux[:, 2], 0.0)       # box centre x mirrored too
-    if template is not None:                           # §2.2: one canonical skeleton for every subject (inputs and targets)
-        P3, G3 = canonicalise_bones(P3, template), canonicalise_bones(G3, template)
-    return Sample(P=P3.reshape(n, 63), valid=valid, aux=aux, G=G3.reshape(n, 63), loss_ok=loss_ok,
-                  subject=d["meta"]["subject"], seq=d["meta"]["seq"], side=side, split=d["meta"]["split"], vis=vis)
+def prepare(recording, side, config, rng=None):
+    pose, available = relative(recording.raw[:, side], left=side == 0)
+    available &= np.isfinite(recording.raw[:, side]).all((1, 2))[:, None]
+    target, valid = relative(recording.gt[:, side], left=side == 0)
+    confidence = np.nan_to_num(recording.confidence[:, side], nan=0.0, posinf=0.0, neginf=0.0)
+    confidence = np.clip(confidence, 0, 1)
+    if rng is not None and config.augmentation:
+        # Remove observations before interpolating the sequence.
+        individual = rng.random(available.shape) < config.joint_mask_probability
+        individual[:, 0] = False
+        available &= ~individual
+        if rng.random() < config.gap_probability:
+            start = int(rng.integers(len(pose)))
+            length = int(rng.integers(1, 6))
+            available[start : start + length] = False
+        if rng.random() < config.gap_probability:
+            finger = int(rng.integers(5))
+            start = int(rng.integers(len(pose)))
+            length = int(rng.integers(3, 11))
+            available[start : start + length, 1 + finger * 4 : 5 + finger * 4] = False
+        noise = rng.normal(0, config.noise_mm / 1000, pose.shape)
+        pose = np.where(available[..., None], pose + noise, np.nan)
+        pose[:, 0] = 0
+    confidence[~available[:, 0]] = 0
+    initialized = initialize(pose, available)
+    native = support_mask(available, config.radius, config.max_gap)
+    common = support_mask(available, config.common_radius, config.max_gap)
+    features = np.concatenate(
+        (
+            initialized.reshape(len(pose), 63) * config.scale,
+            available.astype(np.float32),
+            confidence[:, None],
+        ),
+        -1,
+    ).astype(np.float32)
+    gt = np.nan_to_num(target, nan=0.0, posinf=0.0, neginf=0.0) * config.scale
+    time_reversed = rng is not None and config.augmentation and rng.random() < 0.5
+    if time_reversed:
+        features, gt, valid, native, common, initialized, available = [
+            a[::-1].copy() for a in (features, gt, valid, native, common, initialized, available)
+        ]
+    return {
+        "features": features,
+        "target": gt.astype(np.float32),
+        "gt_valid": valid,
+        "native": native,
+        "common": common,
+        "initialized": initialized,
+        "available": available,
+        "time_reversed": time_reversed,
+    }
 
 
-def load_samples(seq_dir, splits=("train", "val"), min_valid=MIN_VALID, verbose=True, max_depth=MAX_DEPTH_M, canonical=False):
-    """All usable hand-sequences whose frozen split is in `splits`.
-    canonical=True applies the §2 pre-processing: left hands mirrored to right-hand convention and every hand projected onto the
-    train-set mean bone lengths (GT and detections alike). Use the same setting for train, val and test."""
-    out, dropped = [], []
-    template = bone_template(seq_dir) if canonical else None
-    paths = sorted(seq_dir.glob("s*/*.npz"))
-    for p in tqdm(paths, desc="load", disable=not verbose):
-        d = load_sequence(p)
-        if d["meta"]["split"] not in splits:
-            continue
-        for side in SIDES:
-            s = make_sample(d, side, min_valid, max_depth, template, mirror_left=canonical)
-            (out if s is not None else dropped).append(s if s is not None else f"{d['meta']['subject']}/{d['meta']['seq']}/{side}")
-    if verbose:
-        print(f"{len(out)} hand-sequences loaded from splits {splits}; {len(dropped)} dropped by QA (< {min_valid} detected frames)")
-    return out
+class HaloDataset(Dataset):
+    def __init__(self, recordings, config):
+        self.config = config
+        self.tracks = []
+        self.windows = []
+        for recording in recordings:
+            for side in range(2):
+                detected = np.isfinite(recording.raw[:, side]).all((1, 2))
+                if detected.sum() < config.min_detections:
+                    continue
+                index = len(self.tracks)
+                self.tracks.append((recording, side))
+                self.windows.extend(
+                    (index, start) for start in range(0, len(detected), config.train_stride)
+                )
+        if not self.windows:
+            raise ValueError("no eligible training tracks")
+        self.refresh()
 
+    def __len__(self):
+        return len(self.windows)
 
-def _tangents(t_key, Y_key):
-    """Per-frame tangent (K, F) at each keyframe: Catmull-Rom finite difference between the two neighbouring keyframes (non-uniform
-    spacing), one-sided at the two ends. At a gap edge the neighbour on the far side is across the gap, so the tangent is close to
-    the chord slope and the spline does not run away over long gaps. (Fitting the true local velocity there was tried: with
-    detector noise it is amplified by the gap length and was far worse than linear interpolation.)"""
-    dt = np.diff(t_key).astype(float)
-    slope = np.diff(Y_key, axis=0) / dt[:, None]
-    m = np.empty_like(Y_key)
-    m[0], m[-1] = slope[0], slope[-1]
-    if len(t_key) > 2:
-        m[1:-1] = (Y_key[2:] - Y_key[:-2]) / (t_key[2:] - t_key[:-2])[:, None]
-    return m
+    def refresh(self):
+        rng = np.random.default_rng(int(np.random.randint(2**31)))
+        self.prepared = [
+            prepare(recording, side, self.config, rng) for recording, side in self.tracks
+        ]
 
+    def sampling_weights(self):
+        """Half uniform / half group-balanced; cap rare-window weights at 3x."""
+        from .visibility import occlusion_groups
 
-def _hermite(t_key, Y_key, t):
-    """Cubic Hermite spline through keyframes (t_key (K,) int frame indices, Y_key (K, F)), evaluated at the frames t = arange(T).
-    Tangents: see `_tangents`. Passes exactly through every keyframe; outside [t_key[0], t_key[-1]] the end value is held."""
-    K = len(t_key)
-    if K == 1:
-        return np.tile(Y_key[0], (len(t), 1))
-    t_key = np.asarray(t_key)
-    dt = np.diff(t_key).astype(float)
-    m = _tangents(t_key, Y_key)
-    tc = np.clip(np.asarray(t, float), t_key[0], t_key[-1])
-    i = np.clip(np.searchsorted(t_key, tc, side="right") - 1, 0, K - 2)
-    h = dt[i][:, None]
-    u = ((tc - t_key[i]) / dt[i])[:, None]
-    u2, u3 = u * u, u * u * u
-    return ((2 * u3 - 3 * u2 + 1) * Y_key[i] + (u3 - 2 * u2 + u) * h * m[i]
-            + (-2 * u3 + 3 * u2) * Y_key[i + 1] + (u3 - u2) * h * m[i + 1])
+        groups = []
+        annotations = []
+        has_known_labels = False
+        for (recording, side), batch in zip(self.tracks, self.prepared):
+            strata = occlusion_groups(recording, side)
+            if not strata:
+                raise ValueError(
+                    "balanced training requires per-source occlusion annotations; run annotate first"
+                )
+            positive = strata["object_occluded"] | strata["other_hand_occluded"]
+            has_known_labels |= bool(positive.any() or strata["externally_clear"].any())
+            clear = strata["externally_clear"][:, 1:].all(-1)
+            occluded = positive[:, 1:].any(-1)
+            frames = np.where(occluded, 1, np.where(clear, 0, -1))
+            if batch["time_reversed"]:
+                frames = frames[::-1]
+            annotations.append(frames)
+        if not has_known_labels:
+            raise ValueError(
+                "balanced training requires known external occlusion labels; run annotate first"
+            )
+        for track, start in self.windows:
+            frames = annotations[track][start : start + self.config.supervised_length]
+            batch = self.prepared[track]
+            eligible = (batch["gt_valid"] & batch["native"])[start : start + len(frames), 1:].all(
+                -1
+            )
+            frames = frames[eligible & (frames >= 0)]
+            # Clear / mixed / predominantly occluded / unknown or unsupported.
+            ratio = frames.mean() if len(frames) else -1
+            groups.append(3 if ratio < 0 else 0 if ratio == 0 else 1 if ratio < 0.5 else 2)
+        groups = np.asarray(groups)
+        _, counts = np.unique(groups, return_counts=True)
+        count_map = {g: int((groups == g).sum()) for g in np.unique(groups)}
+        weights = np.minimum(
+            3.0, 0.5 + 0.5 * len(groups) / (len(counts) * np.array([count_map[g] for g in groups]))
+        )
+        self.sampling_counts = {
+            ("clear", "mixed", "occluded", "unknown")[g]: count_map[g] for g in count_map
+        }
+        return torch.as_tensor(weights, dtype=torch.double)
 
-
-def interp_hermite_slerp(P, valid):
-    """Decoupled gap filling of P (T, 63) across the frames where `valid` (Baseline-2 prior; the linear one is `interp_linear`).
-      wrist translation  -> cubic Hermite
-      wrist rotation     -> SLERP (frame built from the joints: wrist -> middle MCP / index MCP, as in geometry.py)
-      wrist-local joints -> cubic Hermite (joints expressed in that wrist frame, so a rotating hand is not 'shrunk' by
-                            interpolating world coordinates)
-    Recomposed as J = R(t) L(t) + w(t). Observed frames are reproduced exactly; edge values are held, like `interp_linear`."""
-    P = np.asarray(P, float)
-    valid = np.asarray(valid, bool)
-    if not valid.any():
-        raise ValueError("no valid frames to interpolate from")
-    T = len(P)
-    t = np.arange(T)
-    k = np.flatnonzero(valid)
-    Jk = P[k].reshape(len(k), 21, 3)
-    Rk = estimate_wrist_rotation_from_joints(Jk)                      # (K,3,3), columns = basis vectors
-    wk = Jk[:, 0]
-    Lk = np.einsum("kab,kna->knb", Rk, Jk - wk[:, None])              # R^T (J - w): wrist-local joints
-    w = _hermite(k, wk, t)
-    L = _hermite(k, Lk.reshape(len(k), 63), t).reshape(T, 21, 3)
-    if len(k) == 1:
-        R = np.tile(Rk[0], (T, 1, 1))
-    else:
-        R = Slerp(k, Rotation.from_matrix(Rk))(np.clip(t, k[0], k[-1])).as_matrix()
-    return (np.einsum("tab,tnb->tna", R, L) + w[:, None]).reshape(T, 63)
-
-
-def make_window(s, a, T, rng=None, gap_len=(1, 30), n_gaps=2, outlier_p=0.0, noise_mm=None, outlier_len=(2, 6), with_hs=True):
-    """T frames starting at a (edge-padded past the end). With `rng`, adds synthetic gaps and an outlier run to the
-    INPUT only; targets stay clean. Returns numpy arrays; positions are centred on the window's wrist mean.
-    Two interpolated priors of the same corrupted input are returned:
-      base     linear interpolation       -> B1 (1-Euro), the refiners' input / anchor
-      base_hs  Hermite (wrist translation + wrist-local joints) / SLERP (wrist rotation) -> B2 (Savitzky-Golay)"""
-    n = len(s)
-    pos = np.arange(a, a + T)
-    pad = pos >= n
-    idx = np.minimum(pos, n - 1)
-    valid = s.valid[idx] & ~pad
-    P = s.P[idx].copy()
-    aux = s.aux[idx].copy()
-    if rng is not None:
-        orig = valid.copy()
-        for _ in range(int(rng.integers(0, n_gaps + 1))):
-            g = min(int(rng.integers(gap_len[0], gap_len[1] + 1)), max(1, T - 2))
-            st = int(rng.integers(1, T - g))          # interior: at least one frame before and after the gap
-            valid[st:st + g] = False
-        if not valid.any() and orig.any():
-            valid[np.flatnonzero(orig)[0]] = True
-        if noise_mm is not None:                      # §5: Gaussian noise, sigma ~ U(noise_mm) mm, on the visible joints
-            sig = rng.uniform(noise_mm[0], noise_mm[1]) / 1000.0
-            P[valid] += rng.normal(scale=sig, size=(int(valid.sum()), P.shape[1]))
-        if outlier_p > 0 and rng.random() < outlier_p:
-            L = int(rng.integers(outlier_len[0], outlier_len[1] + 1))
-            st = int(rng.integers(0, max(1, T - L)))
-            d = rng.normal(size=3)
-            d = d / np.linalg.norm(d) * rng.uniform(0.05, 0.15)
-            m = valid.copy(); m[:st] = False; m[st + L:] = False
-            P[m] += np.tile(d, 21)
-    if valid.any():
-        base = interp_linear(np.nan_to_num(P), valid)
-        base_hs = interp_hermite_slerp(np.nan_to_num(P), valid) if with_hs else base
-    else:
-        base = np.tile(np.nanmean(s.P, axis=0), (T, 1))
-        base_hs = base
-    aux[:, 0] = valid
-    aux[~valid, 1:] = 0.0      # a missing frame carries no detection features, exactly like a real undetected frame
-                               # (otherwise a synthetic gap would still show the hidden frame's box/confidence)
-    cen = np.tile(base[:, :3].mean(0), 21)
-    span = observed_span(valid)       # frames between the window's first and last observed frame; outside it a model would
-                                      # have to extrapolate from one side only, so those frames are neither trained on nor used
-    return dict(x=np.concatenate([base - cen, aux], 1).astype(np.float32),
-                base=(base - cen).astype(np.float32),
-                base_hs=(base_hs - cen).astype(np.float32),
-                gt=np.nan_to_num(s.G[idx] - cen).astype(np.float32),
-                ok=(s.loss_ok[idx] & ~pad & span).astype(np.float32),
-                cen=cen, valid=valid, span=span)
-
-
-def gt_pretrain_samples(samples, mined=False, mined_len=(5, 60)):
-    """Data for masked-GT pretraining: the same hands, but the 'detections' are the ground truth itself.
-    A frame counts as detected where the GT wrist is in/near view (loss_ok); elsewhere it is missing, like a real
-    out-of-view gap. GT has no detector features (confidence, box, ...), so those stay zero; only the valid flag is set.
-    Windows from these samples then get synthetic gaps from make_window as usual, which is the 'masking'.
-    mined=True also hides the frames the §5 visibility mining marks as occluded (object / contralateral-hand raycast + out of frame;
-    runs of `mined_len` frames), while keeping them as scored targets: these are real occlusion gaps with GT underneath."""
-    out = []
-    for s in samples:
-        v = s.loss_ok.copy()
-        if v.sum() < MIN_VALID:
-            continue
-        hide = np.zeros(len(s), bool)
-        if mined and s.vis is not None:
-            for a, b in runs(~s.vis):
-                if mined_len[0] <= b - a <= mined_len[1]:
-                    hide[a:b] = True
-        vin = v & ~hide
-        if vin.sum() < MIN_VALID:
-            continue
-        aux = np.zeros_like(s.aux)
-        aux[:, 0] = vin
-        out.append(replace(s, P=np.where(vin[:, None], s.G, np.nan), valid=vin, aux=aux, loss_ok=v & observed_span(vin)))
-    return out
-
-
-def window_starts(n, T, stride):
-    """Start indices covering [0, n) with the given stride; the last window is aligned to the end."""
-    if n <= T:
-        return [0]
-    starts = list(range(0, n - T + 1, stride))
-    if starts[-1] + T < n:
-        starts.append(n - T)
-    return starts
-
-
-def sample_batch(samples, T, B, rng, tc):
-    """Random training windows, sequences drawn proportionally to length. Synthetic gaps/outliers are added to the input only
-    if tc.synthetic; otherwise the windows are the real WiLoR detections as they are."""
-    lens = np.array([len(s) for s in samples], float)
-    p = lens / lens.sum()
-    ws = []
-    for _ in range(B):
-        s = samples[int(rng.choice(len(samples), p=p))]
-        a = int(rng.integers(0, max(1, len(s) - T + 1)))
-        ws.append(make_window(s, a, T, rng if tc.synthetic else None, tc.gap_len, tc.n_gaps, tc.outlier_p,
-                              tc.noise_mm, tc.outlier_len, with_hs=False))
-    return {k: np.stack([w[k] for w in ws]) for k in TRAIN_KEYS}
-
-
-def make_val_set(samples, T, stride, tc, seed=123, with_meta=False):
-    """Fixed validation windows (with fixed synthetic corruption if tc.synthetic), so early stopping is stable.
-    with_meta=True adds "sid" (index into `samples`) and "t0" (first frame) to the batch, for sequence-level statistics."""
-    ws, sid, t0 = [], [], []
-    for i, s in enumerate(samples):
-        for a in window_starts(len(s), T, stride):
-            ws.append(make_window(s, a, T, np.random.default_rng([seed, i, a]) if tc.synthetic else None,
-                                  tc.gap_len, tc.n_gaps, tc.outlier_p, tc.noise_mm, tc.outlier_len))
-            sid.append(i); t0.append(a)
-    out = {k: np.stack([w[k] for w in ws]) for k in BATCH_KEYS}
-    if with_meta:
-        out["sid"], out["t0"] = np.asarray(sid), np.asarray(t0)
-    return out
+    def __getitem__(self, index):
+        track, start = self.windows[index]
+        recording, _side = self.tracks[track]
+        batch = self.prepared[track]
+        radius = self.config.radius
+        input_indices = np.arange(start - radius, start + self.config.supervised_length + radius)
+        pad = (input_indices < 0) | (input_indices >= len(recording.raw))
+        clipped = input_indices.clip(0, len(recording.raw) - 1)
+        features = batch["features"][clipped].copy()
+        features[pad, 63:] = 0
+        targets = np.arange(start, start + self.config.supervised_length)
+        keep = targets < len(recording.raw)
+        targets = targets.clip(0, len(recording.raw) - 1)
+        valid = batch["gt_valid"][targets] & batch["native"][targets] & keep[:, None]
+        return (
+            torch.from_numpy(features),
+            torch.from_numpy(batch["target"][targets]),
+            torch.from_numpy(valid),
+        )

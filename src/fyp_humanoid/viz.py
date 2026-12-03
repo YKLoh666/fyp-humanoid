@@ -1,5 +1,6 @@
 """Visualisation: interactive 3D comparison viewer (Plotly) and a 2D overlay video (OpenCV drawing -> ffmpeg H.264).
 Inputs are {source_name: {'left': (n,21,3), 'right': (n,21,3)}} in the ego camera frame, NaN where missing."""
+
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,10 +9,24 @@ import numpy as np
 
 from .constants import BONE_PARENTS, SIDES
 
-COLORS = [(31, 119, 180), (214, 39, 40), (44, 160, 44), (148, 103, 189), (255, 127, 14), (23, 190, 207)]   # RGB
+COLORS = [
+    (31, 119, 180),
+    (214, 39, 40),
+    (44, 160, 44),
+    (148, 103, 189),
+    (255, 127, 14),
+    (23, 190, 207),
+    (227, 119, 194),
+    (188, 189, 34),
+    (140, 86, 75),
+    (127, 127, 127),
+]  # RGB
 SYMBOLS = {"left": "circle", "right": "diamond"}
 AXES = {
-    "camera": (lambda p: np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1), ("X (right)", "Z (depth)", "-Y (up)")),
+    "camera": (
+        lambda p: np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1),
+        ("X (right)", "Z (depth)", "-Y (up)"),
+    ),
     "world": (lambda p: p, ("X", "Y", "Z (up)")),
 }
 
@@ -23,21 +38,52 @@ def _hand_traces(go, pts, color, name, symbol, show_legend):
             xs += [pts[parent, 0], pts[child, 0], None]
             ys += [pts[parent, 1], pts[child, 1], None]
             zs += [pts[parent, 2], pts[child, 2], None]
-    return [go.Scatter3d(x=pts[:, 0], y=pts[:, 1], z=pts[:, 2], mode="markers", name=name, legendgroup=name,
-                         showlegend=show_legend, marker=dict(size=3.5, color=color, symbol=symbol)),
-            go.Scatter3d(x=xs, y=ys, z=zs, mode="lines", legendgroup=name, showlegend=False,
-                         line=dict(color=color, width=5))]
+    return [
+        go.Scatter3d(
+            x=pts[:, 0],
+            y=pts[:, 1],
+            z=pts[:, 2],
+            mode="markers",
+            name=name,
+            legendgroup=name,
+            showlegend=show_legend,
+            marker={"size": 3.5, "color": color, "symbol": symbol},
+        ),
+        go.Scatter3d(
+            x=xs,
+            y=ys,
+            z=zs,
+            mode="lines",
+            legendgroup=name,
+            showlegend=False,
+            line={"color": color, "width": 5},
+        ),
+    ]
 
 
-def visualize(sources, frame="camera", stride=1, fps=30, margin=0.05, title="Hand trajectories"):
+def visualize(
+    sources,
+    frame="camera",
+    stride=1,
+    fps=30,
+    margin=0.05,
+    title="Hand trajectories",
+    frame_indices=None,
+    status=None,
+):
     """Each source gets its own colour (legend click toggles it); left hands are circles, right hands diamonds.
     stride > 1 subsamples frames to keep the figure light. Run in a notebook or call .write_html()."""
     import plotly.graph_objects as go
+
     mapping, titles = AXES[frame]
-    mapped = {n: {s: mapping(np.asarray(seqs[s], float)) for s in SIDES} for n, seqs in sources.items()}
+    mapped = {
+        n: {s: mapping(np.asarray(seqs[s], float)) for s in SIDES} for n, seqs in sources.items()
+    }
     colors = {n: f"rgb{COLORS[k % len(COLORS)]}" for k, n in enumerate(sources)}
     n_frames = len(next(iter(mapped.values()))["left"])
-    assert all(len(m[s]) == n_frames for m in mapped.values() for s in SIDES), "all sequences must have the same length"
+    assert all(len(m[s]) == n_frames for m in mapped.values() for s in SIDES), (
+        "all sequences must have the same length"
+    )
     allp = np.concatenate([m[s].reshape(-1, 3) for m in mapped.values() for s in SIDES])
     if np.isnan(allp).all():
         raise RuntimeError("No hands in any frame.")
@@ -46,22 +92,87 @@ def visualize(sources, frame="camera", stride=1, fps=30, margin=0.05, title="Han
     pick = lambda m, s, i: m[s][i] if np.isfinite(m[s][i, 0, 0]) else nan
 
     def data(i):
-        return [t for name, m in mapped.items() for s in SIDES
-                for t in _hand_traces(go, pick(m, s, i), colors[name], name, SYMBOLS[s], s == "left")]
+        return [
+            t
+            for name, m in mapped.items()
+            for s in SIDES
+            for t in _hand_traces(go, pick(m, s, i), colors[name], name, SYMBOLS[s], s == "left")
+        ]
 
+    labels = np.arange(n_frames) if frame_indices is None else frame_indices
     idx = list(range(0, n_frames, stride))
-    fig = go.Figure(data=data(idx[0]), frames=[go.Frame(data=data(i), name=str(i)) for i in idx])
-    anim = lambda dur, **kw: dict(frame=dict(duration=dur, redraw=True), transition=dict(duration=0), **kw)
+    fig = go.Figure(
+        data=data(idx[0]),
+        frames=[
+            go.Frame(
+                data=data(i),
+                name=str(i),
+                layout={"title": {"text": title + ("<br>" + status[i] if status else "")}},
+            )
+            for i in idx
+        ],
+    )
+    anim = lambda dur, **kw: dict(
+        frame={"duration": dur, "redraw": True}, transition={"duration": 0}, **kw
+    )
     fig.update_layout(
-        title=title, width=900, height=700,
-        scene=dict(xaxis=dict(range=[lo[0], hi[0]], title=titles[0]), yaxis=dict(range=[lo[1], hi[1]], title=titles[1]),
-                   zaxis=dict(range=[lo[2], hi[2]], title=titles[2]), aspectmode="data"),
-        updatemenus=[dict(type="buttons", showactive=False, x=0.05, y=0, xanchor="left", yanchor="top", buttons=[
-            dict(label="Play", method="animate", args=[None, anim(int(1000 / fps * stride), fromcurrent=True)]),
-            dict(label="Pause", method="animate", args=[[None], dict(frame=dict(duration=0, redraw=False),
-                                                                     mode="immediate", transition=dict(duration=0))])])],
-        sliders=[dict(active=0, x=0.15, len=0.8, y=0, yanchor="top", currentvalue=dict(prefix="Frame: "),
-                      steps=[dict(label=str(i), method="animate", args=[[str(i)], anim(0, mode="immediate")]) for i in idx])])
+        title=title,
+        width=900,
+        height=700,
+        scene={
+            "xaxis": {"range": [lo[0], hi[0]], "title": titles[0]},
+            "yaxis": {"range": [lo[1], hi[1]], "title": titles[1]},
+            "zaxis": {"range": [lo[2], hi[2]], "title": titles[2]},
+            "aspectmode": "data",
+        },
+        updatemenus=[
+            {
+                "type": "buttons",
+                "showactive": False,
+                "x": 0.05,
+                "y": 0,
+                "xanchor": "left",
+                "yanchor": "top",
+                "buttons": [
+                    {
+                        "label": "Play",
+                        "method": "animate",
+                        "args": [None, anim(int(1000 / fps * stride), fromcurrent=True)],
+                    },
+                    {
+                        "label": "Pause",
+                        "method": "animate",
+                        "args": [
+                            [None],
+                            {
+                                "frame": {"duration": 0, "redraw": False},
+                                "mode": "immediate",
+                                "transition": {"duration": 0},
+                            },
+                        ],
+                    },
+                ],
+            }
+        ],
+        sliders=[
+            {
+                "active": 0,
+                "x": 0.15,
+                "len": 0.8,
+                "y": 0,
+                "yanchor": "top",
+                "currentvalue": {"prefix": "Frame: "},
+                "steps": [
+                    {
+                        "label": str(labels[i]),
+                        "method": "animate",
+                        "args": [[str(i)], anim(0, mode="immediate")],
+                    }
+                    for i in idx
+                ],
+            }
+        ],
+    )
     return fig
 
 
@@ -72,9 +183,12 @@ def find_ffmpeg():
         return exe
     try:
         import imageio_ffmpeg
+
         return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError:
-        raise RuntimeError("ffmpeg not found: install it (apt/brew) or `pip install imageio-ffmpeg`.")
+        raise RuntimeError(
+            "ffmpeg not found: install it (apt/brew) or `pip install imageio-ffmpeg`."
+        )
 
 
 def project_points(pts_cam, K):
@@ -87,7 +201,7 @@ def project_points(pts_cam, K):
 
 def draw_hand(cv2, img, pts_cam, K, color_bgr, thickness=2):
     uv, ok = project_points(pts_cam, K)
-    pt = lambda k: (int(round(uv[k, 0])), int(round(uv[k, 1])))
+    pt = lambda k: (round(uv[k, 0]), round(uv[k, 1]))
     for child, parent in enumerate(BONE_PARENTS):
         if parent >= 0 and ok[child] and ok[parent]:
             cv2.line(img, pt(parent), pt(child), color_bgr, thickness, cv2.LINE_AA)
@@ -96,29 +210,109 @@ def draw_hand(cv2, img, pts_cam, K, color_bgr, thickness=2):
             cv2.circle(img, pt(k), thickness + 1, color_bgr, -1, cv2.LINE_AA)
 
 
-def export_overlay_video(frame_paths, sources, K, out_path, fps=30, crf=18, stride=1):
+def export_overlay_video(
+    frame_paths,
+    sources,
+    K,
+    out_path,
+    fps=30,
+    crf=18,
+    stride=1,
+    frame_indices=None,
+    status=None,
+    caption=None,
+):
     """Draw every source's camera-frame joints on the original frames and encode with libx264 (yuv420p, faststart).
     frame_paths: image files in frame order; sources: {name: {'left': (n,21,3), 'right': (n,21,3)}}."""
     import cv2
+
     n = len(frame_paths)
-    assert all(len(seqs[s]) == n for seqs in sources.values() for s in SIDES), "sequences must match the video length"
-    h, w = cv2.imread(str(frame_paths[0])).shape[:2]
+    assert all(len(seqs[s]) == n for seqs in sources.values() for s in SIDES), (
+        "sequences must match the video length"
+    )
+    first = cv2.imread(str(frame_paths[0]))
+    if first is None:
+        raise FileNotFoundError(frame_paths[0])
+    h, w = first.shape[:2]
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [find_ffmpeg(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
-           "-r", str(fps), "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-preset", "medium",
-           "-crf", str(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_path)]
+    cmd = [
+        find_ffmpeg(),
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-s",
+        f"{w}x{h}",
+        "-r",
+        str(fps / stride),
+        "-i",
+        "-",
+        "-vf",
+        "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        str(crf),
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        str(out_path),
+    ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i in range(0, n, stride):
             img = cv2.imread(str(frame_paths[i]))
+            if img is None:
+                raise FileNotFoundError(frame_paths[i])
+            intrinsics = K[i] if np.ndim(K) == 3 else K
             for k, (name, seqs) in enumerate(sources.items()):
                 bgr = COLORS[k % len(COLORS)][::-1]
                 for s in SIDES:
                     if np.isfinite(seqs[s][i, 0, 0]):
-                        draw_hand(cv2, img, seqs[s][i], K, bgr)
-                cv2.putText(img, name, (10, 24 + 22 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.6, bgr, 2, cv2.LINE_AA)
-            cv2.putText(img, f"frame {i}", (w - 130, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+                        draw_hand(cv2, img, seqs[s][i], intrinsics, bgr)
+                cv2.putText(
+                    img, name, (10, 24 + 22 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.6, bgr, 2, cv2.LINE_AA
+                )
+            frame_id = i if frame_indices is None else frame_indices[i]
+            if caption:
+                cv2.putText(
+                    img,
+                    caption,
+                    (10, h - 38),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5,
+                    (255, 255, 255),
+                    1,
+                    cv2.LINE_AA,
+                )
+            if status:
+                cv2.putText(
+                    img,
+                    status[i],
+                    (10, h - 15),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5,
+                    (255, 255, 255),
+                    1,
+                    cv2.LINE_AA,
+                )
+            cv2.putText(
+                img,
+                f"frame {frame_id}",
+                (w - 130, 24),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (255, 255, 255),
+                2,
+                cv2.LINE_AA,
+            )
             proc.stdin.write(img.tobytes())
         proc.stdin.close()
         err = proc.stderr.read().decode()

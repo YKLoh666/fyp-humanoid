@@ -1,4 +1,4 @@
-"""Dataset builder: align each selected ARCTIC ego sequence with Methodology.txt.
+"""Dataset builder: paired frozen-WiLoR predictions and ARCTIC egocentric GT.
 
 For every sequence we write ONE .npz that contains (see _SCHEMA):
   • Clean GT joints (world + cam), GT wrist 6-DoF pose, MANO params
@@ -7,9 +7,9 @@ For every sequence we write ONE .npz that contains (see _SCHEMA):
   • Camera (K, R, T), image size, FPS, view type
   • Canonical MANO bone lengths and the kinematic-edge table
 
-The corruptor (Gaussian noise, outlier spikes) is applied at TRAINING time on
-top of the clean GT — we store GT, masks, and preds separately so the loader
-can synthesise any §5 curriculum.
+Refinement trains on the stored camera-space predictions. Optional synthetic
+corruption is applied to those predictions at training time. GT-derived visibility
+is retained for evaluation and never becomes a refinement input.
 
 Schema (per array, `s` ∈ {left,right}):
   {s}_gt_world               [T,21,3]  f64  GT joints in ARCTIC world
@@ -60,7 +60,7 @@ from .geometry import (
     estimate_wrist_rotation_from_joints,
 )
 from .utils import cached
-from .visibility import mine_visibility_masks
+from .visibility import mine_visibility_masks, visibility_arrays
 from .wilor_infer import LazyPipe, get_device, infer_frame, iter_frames, run_wilor_seq
 
 
@@ -90,7 +90,7 @@ def is_done(cfg, seq):
         return False
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 
 # ------------------------------------------------------------------ wrist helpers
@@ -116,20 +116,15 @@ def _pred_wrist_pose(pred_side, n):
 
 
 def _peek_image_size(img_dir):
-    """Read one image header for W×H (no full decode)."""
+    """Read one full-resolution image for its exact W×H (including odd dimensions)."""
     import cv2
     first = sorted(img_dir.glob("*.jpg"))[0]
-
-    img = cv2.imread(str(first), cv2.IMREAD_REDUCED_COLOR_2)
-    if img is not None:
-        h, w = img.shape[:2]
-        return int(w * 2), int(h * 2)        # undo IMREAD_REDUCED_COLOR_2
 
     img = cv2.imread(str(first))
     if img is None:
         raise RuntimeError(f"could not read any frame under {img_dir}")
     h, w = img.shape[:2]
-    return int(w), int(h)                    # full decode: no doubling
+    return int(w), int(h)
 
 
 def _contralateral_verts(layers, gt, R, T, n, cfg, chunk=256):
@@ -170,25 +165,37 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
     W, H = _peek_image_size(seq.img_dir)
 
     n_gt, n_ego = len(gt["right"]["rot"]), len(ego["R_k_cam_np"])
-    n = min(seq.n_img, n_gt, n_ego)
-    warn = [] if len({seq.n_img, n_gt, n_ego}) == 1 else \
-           [f"length mismatch img={seq.n_img} gt={n_gt} ego={n_ego}"]
-
-    paths = sorted(seq.img_dir.glob("*.jpg"))[:n]
+    all_paths = sorted(seq.img_dir.glob("*.jpg"))
+    frame_ids = np.asarray([int(path.stem) for path in all_paths], dtype=np.int64)
+    misc = json.loads((cfg.data_root / "meta" / "misc.json").read_text())
+    offset = int(misc[seq.subject]["ioi_offset"])
+    indices = frame_ids - offset
+    keep = (indices >= 0) & (indices < min(n_gt, n_ego))
+    paths = [path for path, valid in zip(all_paths, keep) if valid]
+    frame_ids, indices = frame_ids[keep], indices[keep]
+    n = len(paths)
+    if not n or len(set(frame_ids)) != n:
+        raise ValueError(f"{seq.key}: no aligned frames or duplicate frame indices")
+    # Cache detections retain their image ordering; annotation offsets never alter images.
+    warn = [] if keep.all() else [f"excluded {int((~keep).sum())} images outside annotation range"]
+    for side in SIDES:
+        gt[side] = dict(gt[side])
+        for key in ("rot", "pose", "trans"):
+            gt[side][key] = np.asarray(gt[side][key])[indices]
     dets = cached(det_cache_path(cfg, seq),
                   lambda: run_wilor_seq(lazy_pipe.get(), paths,
                                         cfg.hand_conf, cfg.prefetch, pbar),
                   det_meta(cfg, seq, n))
     t["infer"] = time.perf_counter()
 
-    R = np.asarray(ego["R_k_cam_np"][:n], np.float64).reshape(n, 3, 3)
-    T = np.asarray(ego["T_k_cam_np"][:n], np.float64).reshape(n, 3)
+    R = np.asarray(ego["R_k_cam_np"], np.float64)[indices].reshape(n, 3, 3)
+    T = np.asarray(ego["T_k_cam_np"], np.float64)[indices].reshape(n, 3)
     pred = extract_arrays(dets, K, cfg.wilor_rescale, cfg.crop_alpha)
     t["extract"] = time.perf_counter()
 
     # object mesh (may be None)
     try:
-        obj_seq = load_object_sequence(seq, n, R, T, cfg)
+        obj_seq = load_object_sequence(seq, n, R, T, cfg, indices=indices)
     except Exception as e:
         obj_seq = None
         warn.append(f"object mesh unavailable: {e!r}")
@@ -244,11 +251,8 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
         arrays[f"{s}_pred_wrist_p_cam"] = pred_p_c.astype(np.float32)
         arrays[f"{s}_pred_wrist_R_cam"] = pred_R_c.astype(np.float32)
         arrays[f"{s}_pred_wrist_r6_cam"] = rotation_matrix_to_6d(pred_R_c).astype(np.float32)
-        arrays[f"{s}_valid"]            = np.isfinite(pred[s]["joints_cam"][:, 0, 0])
-        arrays[f"{s}_vis_mask"]         = M
-        arrays[f"{s}_vis_out_of_frame"] = src["oof"]
-        arrays[f"{s}_vis_occluded_obj"] = src["occ_obj"]
-        arrays[f"{s}_vis_occluded_hand"] = src["occ_hand"]
+        arrays[f"{s}_valid"]            = np.isfinite(pred[s]["joints_cam"]).all(axis=(1, 2))
+        arrays.update(visibility_arrays(s, M, src))
 
         # preserve the rest of the raw pred dict (head, hand pose, ...)
         for k, v in pred[s].items():
@@ -265,6 +269,8 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
     # ---- shared
     arrays.update(
         cam_R=R, cam_T=T, K=K,
+        frame_indices=frame_ids, annotation_indices=indices,
+        timestamps=(frame_ids - frame_ids[0]) / cfg.fps,
         img_wh=np.array([W, H], np.int64),
         fps=np.int64(cfg.fps),
         canon_bone_lengths=canon_bl,
@@ -274,10 +280,11 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
 
     meta = dict(
         subject=seq.subject, seq=seq.name, split=seq.split, n=n,
-        schema_version=SCHEMA_VERSION,
+        schema_version=SCHEMA_VERSION, coordinate_system="camera", unit="metre",
+        joint_order="openpose21",
         pipeline_hash=cfg.pipeline_hash(),
         config={k: str(v) for k, v in cfg.__dict__.items()},
-        view_type=cfg.view_type,
+        view_type=cfg.view_type, ioi_offset=offset, alignment="filename minus ioi_offset",
         has_object=obj_seq is not None,
         warnings=warn,
     )
