@@ -15,7 +15,7 @@ from fyp_humanoid.demo.calibration import profile_for_video
 from fyp_humanoid.config import Config
 from fyp_humanoid.constants import SIDES
 from fyp_humanoid.data import Recording
-from fyp_humanoid.demo.demonstration import export_methods
+from fyp_humanoid.demo.demonstration import METHODS, export_methods
 from fyp_humanoid.data.extract import extract_arrays, select_hands
 from fyp_humanoid.geometry import crop_rotation
 from fyp_humanoid.refinement.pipeline import verify_policy
@@ -50,7 +50,7 @@ def boxes_from_detections(detections):
     return boxes
 
 
-def make_recording(detections, k, name="clip", metadata=None):
+def make_recording(detections, k, name="clip", metadata=None, fps=30):
     """Reuse the corpus's WiLoR conversion, including left-hand rotation reflection."""
     cfg = Config()
     arrays = extract_arrays(detections, k, cfg.wilor_rescale, cfg.crop_alpha)
@@ -73,7 +73,7 @@ def make_recording(detections, k, name="clip", metadata=None):
         subject="video", name=name, split="inference", raw=raw,
         gt=np.full_like(raw, np.nan),
         confidence=np.stack([arrays[s]["conf"] for s in SIDES], 1).astype(np.float32),
-        frame_indices=np.arange(n), timestamps=np.arange(n) / 30., rotations=None,
+        frame_indices=np.arange(n), timestamps=np.arange(n) / fps, rotations=None,
         intrinsics=k, image_paths=np.full(n, ""), metadata=metadata or {},
         pose=np.stack(poses, 1), betas=np.stack([arrays[s]["betas"] for s in SIDES], 1),
         crop_rotations=np.stack(crops, 1),
@@ -116,7 +116,8 @@ def rectify_video(path, k, distortion):
 def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=60.,
                   original_k=None, policy="work/study/models/policy.json",
                   parameters="work/study/tuning/parameters.json", progress=None,
-                  camera_profile=None, hand_confidence=.5):
+                  camera_profile=None, hand_confidence=.5, methods=None, motion_override=None,
+                  detector=None, detector_dtype="float32", target_fps=30, max_dimension=960):
     """Normalize a clip, infer WiLoR, then export raw, structured and learned tracks.
 
     FFmpeg's display orientation and presentation timestamps determine the normalized
@@ -127,13 +128,32 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         raise ValueError("Choose a clip length between 2 and 60 seconds")
     if not 0 <= hand_confidence <= 1:
         raise ValueError("Hand confidence threshold must be between 0 and 1")
+    if target_fps != 30:
+        raise ValueError("The current refinement models require 30 Hz input")
+    if max_dimension < 64:
+        raise ValueError("Maximum image dimension must be at least 64 pixels")
+    if camera_profile is not None and original_k is not None:
+        raise ValueError("Supply either a camera profile or a K matrix, not both")
+    requested = tuple(METHODS if methods is None else methods)
+    unknown_methods = set(requested) - set(METHODS)
+    if unknown_methods:
+        raise ValueError(f"Unknown refinement methods: {sorted(unknown_methods)}")
+    if not requested:
+        raise ValueError("Choose at least one refinement method")
+    learned = {"orientation_refined", "wrist_refined", "refined"}
+    if learned.intersection(requested):
+        if policy is None or parameters is None or not policy.is_file() or not parameters.is_file():
+            raise FileNotFoundError("Learned refinement requires existing policy and parameter files")
+        frozen = verify_policy(policy)
+        if str(parameters.resolve()) not in frozen["sha256"]:
+            raise ValueError("Parameters must be the file bound to this frozen model policy")
+    if "calibrated" in requested:
+        if parameters is None or not (parameters.parent / "calibration.json").is_file():
+            raise FileNotFoundError("Calibrated refinement requires calibration.json beside its parameters")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise RuntimeError("Install FFmpeg (including ffprobe) before processing video")
-    policy, parameters = Path(policy), Path(parameters)
-    manifest = verify_policy(policy)
-    # Parameter files outside the frozen manifest must never silently change deployment.
-    if str(parameters.resolve()) not in manifest["sha256"]:
-        raise ValueError("Parameters must be the file bound to this frozen model policy")
+    policy = Path(policy) if policy is not None else None
+    parameters = Path(parameters) if parameters is not None else None
     probe = subprocess.run([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams",
         "-of", "json", str(source),
@@ -160,7 +180,7 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
     subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-i", str(source), "-t", str(seconds),
         "-map", "0:v:0", "-an", "-vf",
-        ("fps=30,scale=w='min(960,iw)':h='min(960,ih)':"
+        (f"fps={target_fps},scale=w='min({max_dimension},iw)':h='min({max_dimension},ih)':"
          "force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"),
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video),
     ], check=True, capture_output=True, text=True)
@@ -179,42 +199,60 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         cap = cv2.VideoCapture(str(video))
     metadata = {
         "schema_version": 1, "source_name": Path(source).name,
-        "source_fps": source_fps, "fps": 30, "processed_size": [width, height],
+        "source_fps": source_fps, "fps": target_fps, "processed_size": [width, height],
         "K": k.tolist(), "camera_calibrated": original_k is not None,
         "distortion_corrected": bool(np.any(distortion)),
         "camera_profile": camera_profile,
         "assumed_horizontal_fov_degrees": horizontal_fov if original_k is None else None,
         "camera_pose_available": False, "ground_truth_available": False,
-        "policy": str(policy.resolve()), "parameters": str(parameters.resolve()),
+        "policy": str(policy.resolve()) if policy else None,
+        "parameters": str(parameters.resolve()) if parameters else None,
         "hand_selection": "highest confidence per handedness; one person only",
         "hand_confidence_threshold": hand_confidence,
-        "timing": "FFmpeg presentation-time resampling to 30 Hz, starting at clip time zero",
+        "detector": type(detector).__name__ if detector is not None else "WiLoR-mini",
+        "timing": f"FFmpeg presentation-time resampling to {target_fps} Hz, starting at clip time zero",
     }
     detections = []
     try:
         if progress:
-            progress(0., "Loading WiLoR")
-        pipe = LazyPipe(Config().wilor_dtype).get()
+            progress(0., "Loading WiLoR" if detector is None else "Loading hand detector")
+        pipe = LazyPipe(detector_dtype).get() if detector is None else None
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
-            detections.append(infer_frame(pipe, cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
-                                          hand_confidence))
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            if detector is None:
+                result = infer_frame(pipe, rgb, hand_confidence)
+            elif hasattr(detector, "infer_frame"):
+                result = detector.infer_frame(rgb, hand_confidence)
+            elif callable(detector):
+                result = detector(rgb, hand_confidence)
+            else:
+                raise TypeError("detector must be callable or implement infer_frame(rgb, confidence)")
+            detections.append(result)
             if progress:
                 progress(min(.85, .85 * len(detections) / total),
                          f"Estimating hands · {len(detections)}/{total} frames")
     finally:
         cap.release()
-    recording = make_recording(detections, k, metadata=metadata)
+    recording = make_recording(detections, k, metadata=metadata, fps=target_fps)
     detection_boxes = boxes_from_detections(detections)
     atomic_savez(destination / "prediction_inputs.npz", raw=recording.raw,
                  confidence=recording.confidence, pose=recording.pose, betas=recording.betas,
                  crop_rotations=recording.crop_rotations, K=k, timestamps=recording.timestamps,
                  detection_boxes=detection_boxes, frame_indices=recording.frame_indices,
                  meta=json.dumps(metadata))
-    paths = export_methods(recording, destination, policy, parameters, metadata,
-                           (lambda f, message: progress(.85 + .15 * f, message)) if progress else None)
+    paths = export_methods(
+        recording,
+        destination,
+        policy,
+        parameters,
+        metadata,
+        (lambda f, message: progress(.85 + .15 * f, message)) if progress else None,
+        methods=requested,
+        motion_override=motion_override,
+    )
     metadata.update({"mode": "video", "frames": len(detections), "exports": paths,
                      "model_label": "Deployment model", "ground_truth_available": False})
     (destination / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")

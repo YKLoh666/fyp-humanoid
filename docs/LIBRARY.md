@@ -1,0 +1,80 @@
+# Hand motion library
+
+`hand_motion` is the runtime interface for turning RGB video into a hand-joint sequence. It is intended to be called by a motion retargeter or another Python application. Dataset construction, model training, tuning, and research evaluation remain in `fyp_humanoid` and are not part of this interface.
+
+## Basic use
+
+```python
+from hand_motion import HandMotionEstimator
+
+sequence = HandMotionEstimator().estimate(
+    "input.mp4",
+    intrinsics=[
+        [900.0, 0.0, 640.0],
+        [0.0, 900.0, 360.0],
+        [0.0, 0.0, 1.0],
+    ],
+)
+
+retargeter.set_hand_targets(sequence.joints_camera)
+```
+
+With no settings, the estimator uses WiLoR-mini, the local frozen `refined` model under `work/study/`, a 0.5 hand-detection confidence threshold, a 10-second clip limit, 30 Hz processing, and a 960-pixel maximum image dimension. If intrinsics are omitted, it uses a 60-degree horizontal field-of-view assumption. For real camera input, pass measured intrinsics or a supported camera profile.
+
+The result contains `(frames, left/right, 21 joints, xyz)` camera-relative joint positions in metres, plus timestamps, confidence, detection availability, and validity masks. Joint order is OpenPose-21: wrist followed by thumb, index, middle, ring, and little finger. `sequence.wrist_camera` returns the wrist track. Call `sequence.save("hand_sequence.npz")` to save a pickle-free file for another stage.
+
+## Configure stages
+
+Each stage has its own settings object. Omitted settings use the defaults above.
+
+```python
+from pathlib import Path
+
+from hand_motion import (
+    CameraSettings,
+    DetectionSettings,
+    EstimatorSettings,
+    HandMotionEstimator,
+    ModelBundle,
+    MotionConfig,
+    RefinementSettings,
+    VideoSettings,
+)
+
+K = [
+    [900.0, 0.0, 640.0],
+    [0.0, 900.0, 360.0],
+    [0.0, 0.0, 1.0],
+]
+settings = EstimatorSettings(
+    camera=CameraSettings(horizontal_fov_degrees=72.0),
+    video=VideoSettings(duration_seconds=20, target_fps=30, max_dimension=1280),
+    detection=DetectionSettings(confidence_threshold=0.65, model_dtype="float16"),
+    refinement=RefinementSettings(
+        method="refined",
+        model_bundle=ModelBundle(
+            policy_path=Path("models/hand/policy.json"),
+            parameters_path=Path("models/hand/parameters.json"),
+        ),
+        motion=MotionConfig(wrist_xy_smooth=10.0, wrist_depth_smooth=50.0),
+    ),
+)
+
+estimator = HandMotionEstimator(settings)
+sequence = estimator.estimate("input.mp4", intrinsics=K, output_dir="runs/session-1")
+```
+
+`CameraSettings` accepts a 3-by-3 intrinsic matrix, a supported OpenCV pinhole profile, or an assumed horizontal field of view. Supply intrinsics/profile per `estimate` call to handle different cameras with one estimator. Do not supply both.
+
+`VideoSettings` controls clip duration, output frame rate, and image size. The current learned models require 30 Hz. `DetectionSettings` controls the confidence cutoff and default WiLoR numeric type. `RefinementSettings.method` chooses among the supported trajectory methods, including `raw`, `stabilized`, `orientation_refined`, `wrist_refined`, and `refined`. `motion` overrides the classical stabilizer settings. Learned methods require settings compatible with their frozen checkpoints; the pipeline reports an error if the requested motion settings do not match.
+
+`ModelBundle` selects a different frozen refinement model and its matching tuning parameters. Both files must belong together: the policy manifest checks the parameter file and model hashes. If omitted, paths default to `work/study/models/policy.json` and `work/study/tuning/parameters.json`. Set `HAND_MOTION_MODEL_DIR` to change that default root. Methods that do not use learned refinement can run without a model bundle.
+
+The optional `detector` argument to `HandMotionEstimator` lets an application supply its own pose detector. It can implement `infer_frame(rgb, confidence)` or be a callable with those arguments. It must return a list of detections in the WiLoR-compatible format (`box`, `conf`, `is_right`, `kp3d`, `cam`, `global_orient`, `hand_pose`, and `betas`). A different model with another output format needs a small adapter that converts its results to this representation.
+
+## Output coordinates and persistence
+
+Joint positions use camera axes: x right, y down, z forward. Intrinsics describe lens projection; they do not provide camera position or orientation in the world. If the camera moves, this output moves with it. Stable world-coordinate wrist motion requires per-frame camera poses from a separate tracking or SLAM system and a transform applied by the caller.
+
+By default, intermediate video and prediction files are written to a temporary directory and removed after the `JointSequence` is loaded into memory. Set `output_dir` on `estimate` to keep the normalized clip, input predictions, and method exports for inspection. The returned sequence remains the same in either mode.
+

@@ -42,18 +42,43 @@ METRICS = {
     "wrist_velocity": "Wrist velocity error (mm/s)",
     "wrist_acceleration": "Wrist acceleration error (mm/s²)",
 }
-def export_methods(recording, destination, policy, parameters, metadata, progress=None):
-    policy, parameters = Path(policy), Path(parameters)
-    frozen = verify_policy(policy)
-    if str(parameters.resolve()) not in frozen["sha256"]:
-        raise ValueError("Selected parameters do not belong to the frozen model")
-    selected = json.loads(parameters.read_text())
+def export_methods(
+    recording,
+    destination,
+    policy,
+    parameters,
+    metadata,
+    progress=None,
+    methods=None,
+    motion_override=None,
+):
+    methods = tuple(METHODS if methods is None else methods)
+    unknown = set(methods) - set(METHODS)
+    if unknown:
+        raise ValueError(f"Unknown refinement methods: {sorted(unknown)}")
+    policy = Path(policy) if policy is not None else None
+    parameters = Path(parameters) if parameters is not None else None
+    learned = {"orientation_refined", "wrist_refined", "refined"}
+    if learned.intersection(methods):
+        if policy is None or parameters is None:
+            raise ValueError("Learned refinement requires a model policy and tuning parameters")
+        frozen = verify_policy(policy)
+        if str(parameters.resolve()) not in frozen["sha256"]:
+            raise ValueError("Selected parameters do not belong to the frozen model")
+    selected = json.loads(parameters.read_text()) if parameters and parameters.is_file() else {}
+    if "calibrated" in methods and parameters is None:
+        raise ValueError("Calibrated refinement requires the parameter bundle containing calibration.json")
     paths = {}
-    for i, method in enumerate(METHODS):
+    for i, method in enumerate(methods):
         if progress:
-            progress(i / len(METHODS), f"Preparing {LABELS[method]}")
-        motion = MotionConfig(**selected.get(method, selected["stabilized"]))
-        checkpoint = parameters.parent / "calibration.json" if method == "calibrated" else policy
+            progress(i / len(methods), f"Preparing {LABELS[method]}")
+        defaults = selected.get(method, selected.get("stabilized", {}))
+        motion = motion_override or MotionConfig(**defaults)
+        checkpoint = (
+            parameters.parent / "calibration.json"
+            if method == "calibrated"
+            else policy if method in learned else None
+        )
         path = export(recording, motion, Path(destination) / method, method, checkpoint)
         with np.load(path, allow_pickle=False) as archive:
             arrays = {key: archive[key] for key in archive.files}

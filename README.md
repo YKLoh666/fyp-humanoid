@@ -4,6 +4,8 @@ Offline refinement of frozen WiLoR-mini estimates for use as motion-retargeting 
 
 [Study methodology](docs/METHODOLOGY.md) specifies the research. [Reproduction](docs/REPRODUCE.md) describes setup and outputs. [Trajectory export](docs/TRAJECTORIES.md) describes downstream input files.
 
+The retargeter-facing API is documented in the [hand motion library guide](docs/LIBRARY.md). It converts video to a typed camera-relative joint sequence and lets callers configure the detector, camera/video processing, refinement method, and model bundle.
+
 ## Repository layout
 
 | Path | Contents |
@@ -12,6 +14,7 @@ Offline refinement of frozen WiLoR-mini estimates for use as motion-retargeting 
 | `src/fyp_humanoid/refinement/` | Classical motion stabilisers, learned models, frozen policies, and trajectory export |
 | `src/fyp_humanoid/evaluation/` | Metrics, tuning, evaluation, figures, and HTML reports |
 | `src/fyp_humanoid/demo/` | Video inference and interactive demonstration helpers |
+| `src/hand_motion/` | Public retargeter-facing RGB-video to joint-sequence library API |
 | `src/fyp_humanoid/` | Shared configuration, geometry, constants, and the command-line entry point |
 | `scripts/` | Ordered dataset, tuning, training, evaluation and reporting commands |
 | `configs/` | Default experiment configuration |
