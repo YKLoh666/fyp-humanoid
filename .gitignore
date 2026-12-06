@@ -1,8 +1,8 @@
-.venv
+.venv/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
 .ipynb_checkpoints/
-data
+/data/
 third_party/arctic/data/
-work
+work/

@@ -1,303 +1,218 @@
-"""Small command-line interface for data audit, training, tuning and evaluation."""
+"""Run the hand-motion study from data pairing to trajectory export."""
 
 import argparse
 import json
-from dataclasses import asdict, replace
+import sys
+from dataclasses import asdict
 from pathlib import Path
 
-import numpy as np
-import yaml
+from fyp_humanoid.config import Config, MotionConfig, NeuralConfig
 
-from .config import Config, RefinementConfig
-from .data import load_recordings, prepare, relative
-from .evaluate import classical, export, write_evaluation
-from .train import checkpoint, fit
-from .tuning import training_config, tune_baselines, tune_models
+COMMANDS = {
+    "build": "Pair ARCTIC ground truth with frozen WiLoR predictions",
+    "tune": "Fit fixed rotations and tune stabilizers on validation",
+    "train": "Train residual models and select validation checkpoints",
+    "evaluate": "Compare methods with ground truth",
+    "report": "Render an evaluation directory as HTML",
+    "refine": "Export trajectories from frozen predictions",
+    "visualise": "Visualise one recording",
+    "annotate": "Generate optional external-occlusion diagnostics",
+}
 
 
-def load_config(path):
-    values = yaml.safe_load(Path(path).read_text()) if path else {}
-    return RefinementConfig(**(values or {}))
+def add_arguments(parser, command):
+    from fyp_humanoid.refinement.motion import METHODS
+
+    work = Config().work_dir / "study"
+    input_help = (
+        "paired-recording directory" if command == "annotate" else "recording directory or .npz"
+    )
+    parser.add_argument("--sequences", type=Path, default=Config().seq_dir, help=input_help)
+    parser.add_argument("--output", type=Path, help="output directory")
+    if command == "annotate":
+        return
+    parser.add_argument("--config", type=Path, help="base motion settings as YAML")
+    if command == "tune":
+        parser.add_argument("--trials", type=int, default=20)
+        parser.add_argument("--methods", nargs="+", choices=("savgol", "one_euro", "stabilized"))
+        parser.add_argument("--fit-calibration-only", action="store_true")
+        return
+    parser.add_argument("--parameters", type=Path, help="saved tuning parameters.json")
+    parser.add_argument("--neural-dir", type=Path, default=work / "models")
+    if command == "train":
+        parser.add_argument("--epochs", type=int, default=100)
+        parser.add_argument("--batch", type=int, default=32)
+        return
+    parser.add_argument("--split", choices=("train", "val", "test", "all"), default="test")
+    parser.add_argument("--methods", nargs="+", choices=METHODS)
+    parser.add_argument("--sequence", required=command == "visualise", help="subject/recording")
 
 
 def main(argv=None, command=None):
-    descriptions = {
-        "baselines": "Optuna-tune classical baselines on validation recordings.",
-        "tune": "Optuna-tune learned models, save selected parameters, and retrain each model.",
-        "evaluate": "Evaluate tuned methods and save/print accuracy, temporal metrics and coverage.",
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if command is not None:
+        argv.insert(0, command)
+    parser = argparse.ArgumentParser(prog="hand-motion", description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    parsers = {
+        name: subcommands.add_parser(name, help=help_text, description=help_text)
+        for name, help_text in COMMANDS.items()
     }
-    parser = argparse.ArgumentParser(description=descriptions.get(command, __doc__))
-    if command is None:
-        parser.add_argument(
-            "command",
-            choices=(
-                "audit",
-                "train",
-                "tune",
-                "baselines",
-                "evaluate",
-                "export",
-                "visualise",
-                "annotate",
-            ),
+    # Configure only the selected command so top-level help needs no ML imports.
+    if argv and argv[0] in parsers:
+        selected = argv[0]
+        subparser = parsers[selected]
+        if selected == "build":
+            from fyp_humanoid.data.build_cli import add_arguments as build_arguments
+
+            build_arguments(subparser)
+        elif selected == "report":
+            subparser.add_argument("results", type=Path, help="evaluation directory")
+            subparser.add_argument(
+                "--reference", type=Path, help="reference evaluation on the same recordings"
+            )
+            subparser.add_argument(
+                "--subset", choices=("detected", "common", "gaps"), default="detected"
+            )
+            subparser.add_argument(
+                "--output", type=Path, help="destination for the HTML and figures"
+            )
+        else:
+            add_arguments(subparser, selected)
+    args = parser.parse_args(argv)
+    if args.command == "build":
+        from fyp_humanoid.data.build_cli import run
+
+        run(args, parsers["build"])
+    elif args.command == "report":
+        from fyp_humanoid.evaluation.report import render_report
+
+        print(
+            render_report(
+                args.results, subset=args.subset, reference=args.reference, output=args.output
+            )
         )
     else:
-        parser.set_defaults(command=command)
-    work = Config().work_dir
-    default_output = {
-        "baselines": work / "refinement/baselines",
-        "tune": work / "refinement/models",
-        "evaluate": work / "results/eval",
-    }.get(command, work / "refinement")
-    parser.set_defaults(epochs=None, patience=None, batch=None, trials=20, occlusion_balanced=None)
-    parser.add_argument("--config", type=Path)
-    parser.add_argument("--sequences", type=Path, default=Config().seq_dir)
-    parser.add_argument("--output", type=Path, default=default_output)
-    if command in (None, "tune", "baselines"):
-        parser.add_argument(
-            "--trials",
-            type=int,
-            default=20,
-            help="total Optuna trials per method/architecture (default: 20)",
-        )
-    if command in (None, "train", "tune"):
-        parser.add_argument("--epochs", type=int, help="maximum epochs per trial and final run")
-        parser.add_argument("--patience", type=int, help="early stopping patience")
-        parser.add_argument("--batch", type=int, help="training batch size")
-        parser.add_argument(
-            "--occlusion-balanced",
-            action=argparse.BooleanOptionalAction,
-            default=None,
-            help="use geometry labels for balanced training sampling only",
-        )
-    if command in (None, "tune"):
-        parser.add_argument(
-            "--models",
-            nargs="+",
-            choices=("mk_tcn", "vanilla_tcn", "smoothnet"),
-            default=["mk_tcn", "vanilla_tcn", "smoothnet"],
-            help="architectures to tune and retrain (default: all three)",
-        )
-    if command in (None, "evaluate", "export", "visualise", "annotate"):
-        parser.add_argument("--checkpoint", action="append", type=Path, default=[])
-        parser.add_argument("--split", choices=("train", "val", "test"), default="test")
-    if command in (None, "evaluate", "visualise"):
-        parser.add_argument("--filters", type=Path, help="validation-selected classical settings")
-    if command in (None, "export", "visualise"):
-        parser.add_argument("--sequence", help="subject/sequence for export/visualisation")
-    if command in (None, "evaluate"):
-        parser.add_argument(
-            "--models-dir",
-            type=Path,
-            default=work / "refinement/models",
-            help="discover trained models here when no --checkpoint is supplied",
-        )
-        parser.add_argument(
-            "--classical-only", action="store_true", help="evaluate without learned models"
-        )
-    args = parser.parse_args(argv)
-    cfg, config = Config(), load_config(args.config)
-    overrides = {
-        key: getattr(args, key)
-        for key in ("epochs", "patience", "batch", "occlusion_balanced")
-        if getattr(args, key) is not None
-    }
-    config = replace(config, **overrides)
-    if args.trials < 1:
-        parser.error("--trials must be positive")
+        run_study(args, parsers[args.command])
+
+
+def run_study(args, parser):
+    from fyp_humanoid.data import load_recordings
+
+    work = Config().work_dir / "study"
     if args.command == "annotate":
-        from .visibility import annotate_sequences, occlusion_previews
+        from fyp_humanoid.data.visibility import annotate_sequences, occlusion_previews
 
-        report = annotate_sequences(args.sequences, cfg, args.output)
-        print(json.dumps(report, indent=2))
-        print(occlusion_previews(args.sequences, cfg, args.output / "previews"))
+        output = args.output or work / "occlusion"
+        annotate_sequences(args.sequences, Config(), output)
+        print(occlusion_previews(args.sequences, Config(), output / "previews"))
         return
-    if args.command == "audit":
-        from .audit import audit
+    if args.config:
+        import yaml
 
-        recordings = load_recordings(args.sequences, cfg=cfg)
-        report = audit(recordings, cfg, args.output / "audit.json")
-        print(json.dumps({k: v for k, v in report.items() if k != "tracks"}, indent=2))
-        return
-    if args.command in ("train", "tune"):
-        training = load_recordings(args.sequences, ("train",), cfg)
-        validation = load_recordings(args.sequences, ("val",), cfg)
-        if args.command == "train":
-            config = training_config(config, training)
-            print("best validation MPJPE20", fit(training, validation, config, args.output))
-        else:
-            tune_models(
-                training,
-                validation,
-                config,
-                list(dict.fromkeys(args.models)),
-                args.output,
-                args.trials,
+        config = MotionConfig(**(yaml.safe_load(args.config.read_text()) or {}))
+    else:
+        config = MotionConfig()
+    if args.command == "tune":
+        from fyp_humanoid.evaluation.tuning import fit_rotation_calibration, tune
+
+        output = args.output or work / "tuning"
+        calibration = output / "calibration.json"
+        if args.fit_calibration_only or not calibration.exists():
+            fit_rotation_calibration(
+                load_recordings(args.sequences, ("train",)), calibration, config.min_detections
             )
+            print(f"Training-only constant-rotation control: {calibration}")
+        if not args.fit_calibration_only:
+            methods = args.methods or ("savgol", "one_euro", "stabilized")
+            tune(load_recordings(args.sequences, ("val",)), config, output, args.trials, methods)
         return
-    if args.command == "baselines":
-        recordings = load_recordings(args.sequences, ("val",), cfg)
-        settings = tune_baselines(recordings, config, args.output, args.trials)
-        write_evaluation(recordings, config, args.output / "validation", filters=settings)
-        print(f"Selected baseline parameters: {args.output / 'filters.json'}")
-        return
-    if args.command == "evaluate":
-        if args.classical_only and args.checkpoint:
-            parser.error("--classical-only cannot be combined with --checkpoint")
-        if not args.checkpoint and not args.classical_only:
-            args.checkpoint = sorted(args.models_dir.glob("*/best.pt"))
-            if not args.checkpoint:
-                parser.error(
-                    "no trained models found; provide --checkpoint, --models-dir, or --classical-only"
-                )
-        if args.filters is None:
-            default_filters = Config().work_dir / "refinement" / "baselines" / "filters.json"
-            if default_filters.exists():
-                args.filters = default_filters
-            else:
-                parser.error("provide validation-tuned --filters (run 03_tune_baseline.py first)")
-    models = {}
-    for path in args.checkpoint:
-        name = path.parent.name
-        if name in models:
-            parser.error("checkpoint parent directories must have distinct names")
-        models[name] = checkpoint(path)
-    if models:
-        configs = [c for _, c in models.values()]
-        if any(
-            c.scale != config.scale
-            or c.common_radius != config.common_radius
-            or c.min_detections != config.min_detections
-            or c.max_gap != config.max_gap
-            for c in configs
-        ):
-            parser.error("checkpoint preprocessing and evaluation config disagree")
-        if config.common_radius > min(c.radius for c in configs):
-            parser.error("common scoring radius must fit every model")
-    recordings = load_recordings(args.sequences, (args.split,), cfg)
-    if args.command == "evaluate":
-        filters = json.loads(args.filters.read_text()) if args.filters else None
-        training = load_recordings(args.sequences, ("train",), cfg)
-        confidences, speeds = [], []
-        for r in training:
-            for side in range(2):
-                pose, valid = relative(r.gt[:, side])
-                speed_valid = valid[1:, 1:].all(-1) & valid[:-1, 1:].all(-1)
-                speeds.extend(
-                    np.linalg.norm(np.diff(pose[:, 1:], axis=0), axis=-1).mean(-1)[speed_valid]
-                    * 30000
-                )
-                detection = np.isfinite(r.raw[:, side]).all((1, 2))
-                confidence = r.confidence[:, side]
-                confidences.extend(confidence[detection & np.isfinite(confidence)])
-        if not confidences or not speeds:
-            parser.error("training data is required to establish confidence and motion strata")
-        strata = {
-            "confidence": np.quantile(confidences, [1 / 3, 2 / 3]).tolist(),
-            "speed": np.quantile(speeds, [1 / 3, 2 / 3]).tolist(),
-        }
-        write_evaluation(recordings, config, args.output, models, filters, strata)
-        (args.output / "evaluation.json").write_text(
-            json.dumps(
-                {
-                    "split": args.split,
-                    "recordings": [r.key for r in recordings],
-                    "config": asdict(config),
-                    "checkpoints": [str(p) for p in args.checkpoint],
-                    "filters": filters,
-                    "filters_source": str(args.filters),
-                    "test_exposure": "s05/s10 had prior exploratory exposure",
-                    "occlusion_annotations": {
-                        r.key: r.metadata.get("occlusion_annotation") for r in recordings
-                    },
-                },
-                indent=2,
-            )
-        )
-        print((args.output / "summary.txt").read_text(), end="")
-        print(f"Results saved to {args.output.resolve()}")
-        return
-    if not models or not args.sequence or (args.command == "export" and len(models) != 1):
-        parser.error(
-            "export needs one checkpoint; visualise needs at least one; both need --sequence"
-        )
-    recording = next((r for r in recordings if r.key == args.sequence), None)
-    if recording is None:
-        parser.error("sequence is absent from the requested split")
-    paths = {}
-    for (name, (model, own)), checkpoint_path in zip(models.items(), args.checkpoint):
-        suffix = "" if len(models) == 1 else "_" + name
-        path = export(
-            recording,
-            model,
-            own,
-            args.output / (recording.key.replace("/", "_") + suffix + ".npz"),
-            checkpoint_path=checkpoint_path,
-        )
-        paths[name] = path
-        print(path)
-    if args.command == "visualise":
-        from .viz import export_overlay_video, visualize
 
-        sources = {"GT": {side: recording.gt[:, i] for i, side in enumerate(("left", "right"))}}
-        filters = (
-            json.loads(args.filters.read_text())
-            if args.filters
-            else {"moving_average": 7, "savgol": 7}
+    from fyp_humanoid.refinement.motion import METHODS
+
+    parameters = args.parameters or work / "tuning/parameters.json"
+    if args.parameters is not None and not parameters.is_file():
+        parser.error(f"parameter file does not exist: {parameters}")
+    selected = json.loads(parameters.read_text()) if parameters.is_file() else {}
+    if not isinstance(selected, dict) or (args.parameters is not None and not selected):
+        parser.error(f"expected saved method settings in {parameters}")
+    if not selected:
+        print("Using untuned base stabilizer defaults.")
+    configs = {
+        method: MotionConfig(**selected.get(method, selected.get("stabilized", asdict(config))))
+        for method in METHODS
+    }
+    if args.command == "train":
+        from fyp_humanoid.refinement.pipeline import train_pipeline
+
+        train_pipeline(
+            load_recordings(args.sequences, ("train",)),
+            load_recordings(args.sequences, ("val",)),
+            configs["stabilized"],
+            NeuralConfig(
+                epochs=args.epochs,
+                batch=args.batch,
+            ),
+            args.output or args.neural_dir,
+            parameters,
         )
-        for method in ("raw", "linear", "hermite", *filters):
-            sources[method] = {}
-            for side, label in enumerate(("left", "right")):
-                data = prepare(recording, side, config)
-                pose = classical(data, method, filters.get(method, 7))
-                support = data["available"] if method == "raw" else data["native"]
-                pose[~support] = np.nan
-                if side == 0:
-                    pose[..., 0] *= -1
-                # Translation is display-only, consistently shared by all refiners.
-                with np.load(next(iter(paths.values()))) as archive:
-                    wrist = archive["wrist_display_camera"][:, side]
-                sources[method][label] = (
-                    recording.raw[:, side] if method == "raw" else pose + wrist[:, None]
-                )
-        status = []
-        with np.load(next(iter(paths.values()))) as archive:
-            available = archive["joint_availability"].all(-1)
-            supported = archive["output_valid_mask"]
-            for t in range(len(recording.raw)):
-                status.append(
-                    "  ".join(
-                        f"{label}: "
-                        + (
-                            "detected"
-                            if available[t, i]
-                            else "reconstructed"
-                            if supported[t, i]
-                            else "unsupported"
-                        )
-                        for i, label in enumerate(("L", "R"))
+        return
+
+    from fyp_humanoid.refinement.pipeline import STUDY_METHODS, verify_policy
+
+    methods = args.methods or (["refined"] if args.command == "refine" else list(STUDY_METHODS))
+    checkpoints = {
+        **{
+            m: args.neural_dir / "policy.json"
+            for m in ("orientation_refined", "wrist_refined", "refined")
+        },
+        "calibrated": parameters.parent / "calibration.json",
+    }
+    if "calibrated" in methods and not checkpoints["calibrated"].is_file() and args.methods is None:
+        methods.remove("calibrated")
+        print("Fixed rotation unavailable. Use tune --fit-calibration-only to fit it.")
+    for method in methods:
+        if method in checkpoints and not checkpoints[method].is_file():
+            parser.error(f"{method} requires {checkpoints[method]}")
+
+    if any(m in methods for m in ("orientation_refined", "wrist_refined", "refined")):
+        policy = verify_policy(args.neural_dir / "policy.json")
+        if args.split == "test" and policy["test_subject"] != "s06":
+            parser.error("pipeline has a different held-out subject")
+    source = args.sequences
+    if source.is_dir() and args.sequence:
+        candidate = source / f"{args.sequence}.npz"
+        if candidate.is_file():
+            source = candidate
+    split = None if args.split == "all" else (args.split,)
+    records = load_recordings(source, split)
+    if args.sequence:
+        records = [r for r in records if r.key == args.sequence]
+        if not records:
+            parser.error("sequence is absent from the selected split")
+
+    if args.command == "evaluate":
+        from fyp_humanoid.evaluation.evaluate import summarize_outputs
+
+        summarize_outputs(records, configs, args.output or work / "eval", methods, checkpoints)
+    elif args.command == "refine":
+        from fyp_humanoid.refinement.export import export
+
+        output = args.output or work / "refined"
+        for recording in records:
+            for method in methods:
+                print(
+                    export(
+                        recording, configs[method], output / method, method, checkpoints.get(method)
                     )
                 )
-        for name, path in paths.items():
-            with np.load(path) as archive:
-                absolute = (
-                    archive["joints_refined_relative"] + archive["wrist_display_camera"][:, :, None]
-                )
-                sources[name] = {label: absolute[:, i] for i, label in enumerate(("left", "right"))}
-        stem = args.output / recording.key.replace("/", "_")
-        title = recording.key + " — wrist-relative refiners at detector wrist (display only)"
-        visualize(
-            sources, stride=2, title=title, frame_indices=recording.frame_indices, status=status
-        ).write_html(stem.with_suffix(".html"))
-        export_overlay_video(
-            recording.image_paths,
-            sources,
-            recording.intrinsics,
-            stem.with_suffix(".mp4"),
-            frame_indices=recording.frame_indices,
-            status=status,
-            caption="Refiners use detector wrist (display only)",
-        )
+    else:
+        from fyp_humanoid.evaluation.visualization import compare_recording
+
+        for path in compare_recording(
+            records[0], configs, methods, checkpoints, args.output or work / "visualisation"
+        ):
+            print(path)
 
 
 if __name__ == "__main__":

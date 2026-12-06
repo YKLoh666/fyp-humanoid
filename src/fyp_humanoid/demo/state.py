@@ -1,0 +1,39 @@
+"""Method help and input identities for the demonstration interface."""
+
+import hashlib
+import json
+from pathlib import Path
+
+DESCRIPTIONS = {
+    "raw": "Baseline · Original predictions on detected frames.",
+    "linear": "Gap handling · Fills short missing intervals; detected frames stay unchanged.",
+    "savgol": "Baseline · Smooths each joint's coordinates with a local polynomial.",
+    "one_euro": "Baseline · Adapts coordinate smoothing to movement speed.",
+    "shape": "Intermediate · Keeps one estimated hand shape throughout the recording.",
+    "articulation": "Intermediate · Adds smoothing of whole-hand and finger rotations.",
+    "stabilized": "Foundation · Combines fixed shape, rotation smoothing and wrist smoothing.",
+    "calibrated": "Control · Adds a constant rotation fitted on training data; unrelated to camera calibration.",
+    "orientation_refined": "Component · Learns whole-hand orientation correction while preserving finger geometry.",
+    "wrist_refined": "Component · Learns wrist movement correction while preserving relative hand pose.",
+    "refined": "Proposed pipeline · Combines the independently selected orientation and wrist corrections.",
+}
+
+
+def footage_signature(payload, seconds, camera_settings, horizontal_fov=60., hand_confidence=.5):
+    """Identify the video and active inference settings, excluding evaluation references."""
+    settings = json.dumps({"seconds": seconds, "camera": camera_settings,
+                           "fov": horizontal_fov if camera_settings is None else None,
+                           "hand_confidence": hand_confidence}, sort_keys=True)
+    digest = hashlib.sha256(payload)
+    digest.update(settings.encode())
+    return digest.hexdigest()
+
+
+def projection_key(run, methods, show_gt, start, stop, sides=(0, 1)):
+    """One identity for both rendered files and the currently displayed video."""
+    reference = Path(run) / "reference.npz"
+    identity = json.dumps([methods, show_gt, start, stop, sides,
+                           reference.stat().st_mtime_ns if show_gt and reference.exists() else 0])
+    return hashlib.sha256(identity.encode()).hexdigest()[:16]
+
+

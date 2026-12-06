@@ -1,0 +1,2 @@
+# Install into the existing project environment; the core model dependencies are in pyproject.toml.
+streamlit==1.65.0

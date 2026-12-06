@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calibration camera</title>
+<style>
+  :root { color-scheme: light dark; font: 15px system-ui,sans-serif; }
+  body { margin: 0; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  button,select { font:inherit; border:1px solid #8886; border-radius:7px; padding:9px; }
+  button { cursor:pointer; } button:disabled { cursor:default; opacity:.45; }
+  #capture { background:#00876c; color:white; }
+  video { width:100%; max-height:440px; background:#16222b; border-radius:10px; object-fit:contain; }
+  label { display:flex; align-items:center; gap:8px; }
+  #status { min-height:24px; font-size:13px; margin:8px 0; }
+</style>
+<div class="controls">
+  <button id="start">Enable camera</button>
+  <label>Camera source <select id="devices" aria-label="Camera source" disabled></select></label>
+  <label>Resolution <select id="resolution" aria-label="Camera resolution">
+    <option value="720">720p</option><option value="1080">1080p</option>
+  </select></label>
+  <button id="stop" disabled>Stop camera</button>
+</div>
+<video id="video" autoplay playsinline muted></video>
+<div class="controls"><button id="capture" disabled>Capture board view</button></div>
+<p id="status" role="status">Enable the camera and allow browser access. Preview and captures are not mirrored.</p>
+<script>
+  const video = document.getElementById('video');
+  const devices = document.getElementById('devices');
+  const startButton = document.getElementById('start');
+  const stopButton = document.getElementById('stop');
+  const captureButton = document.getElementById('capture');
+  const status = document.getElementById('status');
+  let stream = null;
+  let busy = false;
+  function send(type, payload={}) {
+    window.parent.postMessage({isStreamlitMessage:true, type, ...payload}, '*');
+  }
+  function resize() { send('streamlit:setFrameHeight', {height:document.body.scrollHeight + 12}); }
+  function stop() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    captureButton.disabled = true;
+    stopButton.disabled = true;
+  }
+  async function start(deviceId) {
+    if (busy) return;
+    busy = true;
+    startButton.disabled = true;
+    captureButton.disabled = true;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Camera access needs localhost or HTTPS. Check the browser connection.');
+      }
+      stop();
+      const height = Number(document.getElementById('resolution').value);
+      stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{
+        ...(deviceId ? {deviceId:{exact:deviceId}} : {}),
+        width:{ideal:Math.round(height*16/9)}, height:{ideal:height}
+      }});
+      video.srcObject = stream;
+      await video.play();
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings();
+      const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+      devices.replaceChildren();
+      cameras.forEach((camera, i) => {
+        const option = document.createElement('option');
+        option.value = camera.deviceId;
+        option.textContent = camera.label || `Camera ${i+1}`;
+        devices.appendChild(option);
+      });
+      if (settings.deviceId) devices.value = settings.deviceId;
+      devices.disabled = false;
+      captureButton.disabled = false;
+      stopButton.disabled = false;
+      status.textContent = `${track.label} · ${video.videoWidth} × ${video.videoHeight}. ` +
+        'Keep this source and resolution unchanged while collecting views.';
+    } catch (error) {
+      stop();
+      status.textContent = `Camera unavailable. ${error.message}`;
+    } finally {
+      startButton.disabled = false;
+      busy = false;
+      resize();
+    }
+  }
+  startButton.onclick = () => start(devices.value || undefined);
+  devices.onchange = () => start(devices.value);
+  document.getElementById('resolution').onchange = () => { if (stream) start(devices.value); };
+  stopButton.onclick = () => { stop(); status.textContent = 'Camera stopped.'; resize(); };
+  captureButton.onclick = () => {
+    if (!stream || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const track = stream.getVideoTracks()[0];
+    send('streamlit:setComponentValue', {value:{
+      id:crypto.randomUUID(), image:canvas.toDataURL('image/jpeg', .95),
+      width:canvas.width, height:canvas.height, camera:track.label,
+      device:track.getSettings().deviceId || track.label
+    }, dataType:'json'});
+    status.textContent = 'View sent for checking. Move or tilt the board before the next capture.';
+  };
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data.type === 'streamlit:render') resize();
+  });
+  window.addEventListener('pagehide', stop);
+  new ResizeObserver(resize).observe(video);
+  send('streamlit:componentReady', {apiVersion:1});
+  resize();
+</script>
+</html>
