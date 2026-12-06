@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from fyp_humanoid.config import MotionConfig
+from hand_motion._core.config import MotionConfig
 
 
 @dataclass(frozen=True)

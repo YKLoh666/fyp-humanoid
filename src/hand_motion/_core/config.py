@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from fyp_humanoid.utils import md5_short
+from hand_motion._core.utils import md5_short
 
 
 @dataclass(frozen=True)

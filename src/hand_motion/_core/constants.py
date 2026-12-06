@@ -61,7 +61,7 @@ def mano_hand_faces(mano_dir=None):
 
 
 def __getattr__(name):
-    """PEP 562: allow `from fyp_humanoid.constants import MANO_HAND_FACES` as a lazy attribute.
+    """PEP 562: allow `from hand_motion._core.constants import MANO_HAND_FACES` as a lazy attribute.
     Only resolves after `mano_hand_faces(dir)` has been called once, or after
     MANO_DIR is in the environment — otherwise raises a clear AttributeError so
     callers switch to `mano_hand_faces(dir)`."""

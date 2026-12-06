@@ -6,9 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from fyp_humanoid.constants import SIDES
-from fyp_humanoid.refinement.motion import refine
-from fyp_humanoid.utils import atomic_savez
+from hand_motion._core.constants import SIDES
+from hand_motion._core.refinement.motion import refine
+from hand_motion._core.utils import atomic_savez
 
 
 def export(recording, config, destination, method="stabilized", checkpoint=None):

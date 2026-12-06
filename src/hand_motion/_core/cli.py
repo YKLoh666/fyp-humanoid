@@ -6,7 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from fyp_humanoid.config import Config, MotionConfig, NeuralConfig
+from hand_motion._core.config import Config, MotionConfig, NeuralConfig
 
 COMMANDS = {
     "build": "Pair ARCTIC ground truth with frozen WiLoR predictions",
@@ -21,7 +21,7 @@ COMMANDS = {
 
 
 def add_arguments(parser, command):
-    from fyp_humanoid.refinement.motion import METHODS
+    from hand_motion._core.refinement.motion import METHODS
 
     work = Config().work_dir / "study"
     input_help = (
@@ -50,6 +50,11 @@ def add_arguments(parser, command):
 
 def main(argv=None, command=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "video":
+        from hand_motion._core.demo.video import main as video_main
+
+        video_main(argv[1:])
+        return
     if command is not None:
         argv.insert(0, command)
     parser = argparse.ArgumentParser(prog="hand-motion", description=__doc__)
@@ -63,7 +68,7 @@ def main(argv=None, command=None):
         selected = argv[0]
         subparser = parsers[selected]
         if selected == "build":
-            from fyp_humanoid.data.build_cli import add_arguments as build_arguments
+            from hand_motion._core.data.build_cli import add_arguments as build_arguments
 
             build_arguments(subparser)
         elif selected == "report":
@@ -81,11 +86,11 @@ def main(argv=None, command=None):
             add_arguments(subparser, selected)
     args = parser.parse_args(argv)
     if args.command == "build":
-        from fyp_humanoid.data.build_cli import run
+        from hand_motion._core.data.build_cli import run
 
         run(args, parsers["build"])
     elif args.command == "report":
-        from fyp_humanoid.evaluation.report import render_report
+        from hand_motion._core.evaluation.report import render_report
 
         print(
             render_report(
@@ -97,11 +102,11 @@ def main(argv=None, command=None):
 
 
 def run_study(args, parser):
-    from fyp_humanoid.data import load_recordings
+    from hand_motion._core.data import load_recordings
 
     work = Config().work_dir / "study"
     if args.command == "annotate":
-        from fyp_humanoid.data.visibility import annotate_sequences, occlusion_previews
+        from hand_motion._core.data.visibility import annotate_sequences, occlusion_previews
 
         output = args.output or work / "occlusion"
         annotate_sequences(args.sequences, Config(), output)
@@ -114,7 +119,7 @@ def run_study(args, parser):
     else:
         config = MotionConfig()
     if args.command == "tune":
-        from fyp_humanoid.evaluation.tuning import fit_rotation_calibration, tune
+        from hand_motion._core.evaluation.tuning import fit_rotation_calibration, tune
 
         output = args.output or work / "tuning"
         calibration = output / "calibration.json"
@@ -128,7 +133,7 @@ def run_study(args, parser):
             tune(load_recordings(args.sequences, ("val",)), config, output, args.trials, methods)
         return
 
-    from fyp_humanoid.refinement.motion import METHODS
+    from hand_motion._core.refinement.motion import METHODS
 
     parameters = args.parameters or work / "tuning/parameters.json"
     if args.parameters is not None and not parameters.is_file():
@@ -143,7 +148,7 @@ def run_study(args, parser):
         for method in METHODS
     }
     if args.command == "train":
-        from fyp_humanoid.refinement.pipeline import train_pipeline
+        from hand_motion._core.refinement.pipeline import train_pipeline
 
         train_pipeline(
             load_recordings(args.sequences, ("train",)),
@@ -158,7 +163,7 @@ def run_study(args, parser):
         )
         return
 
-    from fyp_humanoid.refinement.pipeline import STUDY_METHODS, verify_policy
+    from hand_motion._core.refinement.pipeline import STUDY_METHODS, verify_policy
 
     methods = args.methods or (["refined"] if args.command == "refine" else list(STUDY_METHODS))
     checkpoints = {
@@ -192,11 +197,11 @@ def run_study(args, parser):
             parser.error("sequence is absent from the selected split")
 
     if args.command == "evaluate":
-        from fyp_humanoid.evaluation.evaluate import summarize_outputs
+        from hand_motion._core.evaluation.evaluate import summarize_outputs
 
         summarize_outputs(records, configs, args.output or work / "eval", methods, checkpoints)
     elif args.command == "refine":
-        from fyp_humanoid.refinement.export import export
+        from hand_motion._core.refinement.export import export
 
         output = args.output or work / "refined"
         for recording in records:
@@ -207,7 +212,7 @@ def run_study(args, parser):
                     )
                 )
     else:
-        from fyp_humanoid.evaluation.visualization import compare_recording
+        from hand_motion._core.evaluation.visualization import compare_recording
 
         for path in compare_recording(
             records[0], configs, methods, checkpoints, args.output or work / "visualisation"

@@ -2,17 +2,17 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from fyp_humanoid.config import Config, MotionConfig
-from fyp_humanoid.data import Recording
-from fyp_humanoid.refinement.export import export
-from fyp_humanoid.refinement.motion import (
+from hand_motion._core.config import Config, MotionConfig
+from hand_motion._core.data import Recording
+from hand_motion._core.refinement.export import export
+from hand_motion._core.refinement.motion import (
     decode,
     interpolate_rotations,
     project_rotations,
     refine,
     robust_smooth,
 )
-from fyp_humanoid.evaluation.tuning import objective_score
+from hand_motion._core.evaluation.tuning import objective_score
 
 
 @pytest.fixture
@@ -155,7 +155,7 @@ def test_fidelity_guards_reject_smooth_but_wrong_motion():
 def test_visibility_depth_proxy_distinguishes_ambiguity():
     pytest.importorskip("trimesh")
     pytest.importorskip("rtree")
-    from fyp_humanoid.data.visibility import raycast_details
+    from hand_motion._core.data.visibility import raycast_details
 
     vertices = np.array([[[-1, -1, 0.5], [1, -1, 0.5], [0, 1, 0.5]]])
     points = np.array([[[0, 0, 1.0], [0, 0, 0.2], [0, 0, 0.5005], [np.nan, 0, 1.0]]])
@@ -166,7 +166,7 @@ def test_visibility_depth_proxy_distinguishes_ambiguity():
 
 
 def test_one_euro_matches_filtered_derivative_reference():
-    from fyp_humanoid.refinement.motion import euro
+    from hand_motion._core.refinement.motion import euro
 
     values = np.array([[0.0], [1.0], [1.0]])
     # Scalar recurrence from the authors' filtered-derivative reference implementation.
@@ -175,7 +175,7 @@ def test_one_euro_matches_filtered_derivative_reference():
 
 
 def test_rotation_alignment_diagnostic_preserves_scale_and_rejects_reflection():
-    from fyp_humanoid.evaluation.metrics import rotation_aligned_pose_error
+    from hand_motion._core.evaluation.metrics import rotation_aligned_pose_error
 
     rng = np.random.default_rng(12)
     points = rng.normal(0, 0.03, (4, 21, 3))
@@ -193,7 +193,7 @@ def test_rotation_alignment_diagnostic_preserves_scale_and_rejects_reflection():
 def test_training_only_fixed_rotation_control_preserves_shape_and_wrist(recording, tmp_path):
     from dataclasses import replace
 
-    from fyp_humanoid.evaluation.tuning import fit_rotation_calibration
+    from hand_motion._core.evaluation.tuning import fit_rotation_calibration
 
     matrix = Rotation.from_rotvec([0.1, -0.05, 0.03]).as_matrix()
     raw = recording.raw

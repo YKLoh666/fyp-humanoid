@@ -1,6 +1,6 @@
 # Hand motion library
 
-`hand_motion` is the runtime interface for turning RGB video into a hand-joint sequence. It is intended to be called by a motion retargeter or another Python application. Dataset construction, model training, tuning, and research evaluation remain in `fyp_humanoid` and are not part of this interface.
+`hand_motion` is the runtime interface for turning RGB video into a hand-joint sequence. It is intended to be called by a motion retargeter or another Python application. Dataset construction, model training, tuning, and research evaluation remain in `hand_motion._core` and are not part of this interface.
 
 ## Basic use
 

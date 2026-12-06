@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from fyp_humanoid.constants import FINGERTIP_INDICES, MANO_EDGES
+from hand_motion._core.constants import FINGERTIP_INDICES, MANO_EDGES
 
 
 def mean(values, mask):
@@ -115,7 +115,7 @@ def paired_intervals(recording, reference, count=2000):
 
 def motion_metrics(prediction, target, frames, rotations=None):
     """Physical fidelity, anatomy and global wrist/depth metrics; no fitted alignment."""
-    from fyp_humanoid.data import relative
+    from hand_motion._core.data import relative
 
     p, pv = relative(prediction)
     g, gv = relative(target)

@@ -10,12 +10,9 @@ The retargeter-facing API is documented in the [hand motion library guide](docs/
 
 | Path | Contents |
 | --- | --- |
-| `src/fyp_humanoid/data/` | ARCTIC loading, WiLoR extraction, paired dataset building, and visibility data |
-| `src/fyp_humanoid/refinement/` | Classical motion stabilisers, learned models, frozen policies, and trajectory export |
-| `src/fyp_humanoid/evaluation/` | Metrics, tuning, evaluation, figures, and HTML reports |
-| `src/fyp_humanoid/demo/` | Video inference and interactive demonstration helpers |
 | `src/hand_motion/` | Public retargeter-facing RGB-video to joint-sequence library API |
-| `src/fyp_humanoid/` | Shared configuration, geometry, constants, and the command-line entry point |
+| `src/hand_motion/_core/` | Encapsulated implementation: data, refinement, evaluation, demo, and CLI |
+| `src/retargeter/` | Reserved for the retargeter when it is integrated into this project |
 | `scripts/` | Ordered dataset, tuning, training, evaluation and reporting commands |
 | `configs/` | Default experiment configuration |
 | `tests/` | Automated checks for project code |
@@ -69,7 +66,7 @@ From the repository root with licensed ARCTIC/MANO assets and the project enviro
 .venv/bin/python scripts/03_train_neural.py
 .venv/bin/python scripts/04_evaluate.py --split val --output work/study/eval_val
 .venv/bin/python scripts/04_evaluate.py --split test --output work/study/eval_test
-.venv/bin/python -m fyp_humanoid.cli report work/study/eval_test
+.venv/bin/python -m hand_motion.cli report work/study/eval_test
 ```
 
 The deployment/reference run uses `work/study/`. Dataset pairs and frozen detector caches are in `work/seqs/` and `work/dets/`. Training freezes `work/study/models/policy.json` before test evaluation. Refined output remains in camera coordinates and uses complete supported motion segments offline.

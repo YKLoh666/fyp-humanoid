@@ -8,11 +8,11 @@ import numpy as np
 import pandas as pd
 from tqdm.auto import tqdm
 
-from fyp_humanoid.constants import SIDES
-from fyp_humanoid.evaluation.metrics import motion_metrics, paired_intervals, summarize
-from fyp_humanoid.refinement.motion import METHODS, refine
-from fyp_humanoid.evaluation.report import format_summary
-from fyp_humanoid.data.visibility import occlusion_groups
+from hand_motion._core.constants import SIDES
+from hand_motion._core.evaluation.metrics import motion_metrics, paired_intervals, summarize
+from hand_motion._core.refinement.motion import METHODS, refine
+from hand_motion._core.evaluation.report import format_summary
+from hand_motion._core.data.visibility import occlusion_groups
 
 
 def evaluate(recordings, configs, methods=METHODS, checkpoints=None):

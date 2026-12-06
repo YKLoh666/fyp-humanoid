@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from fyp_humanoid.constants import mano_hand_faces
-from fyp_humanoid.geometry import project_joints_cam
+from hand_motion._core.constants import mano_hand_faces
+from hand_motion._core.geometry import project_joints_cam
 
 
 def out_of_frame_mask(J_cam, K, W, H):
@@ -131,11 +131,11 @@ def annotate_sequences(directory, cfg, destination):
 
     from tqdm.auto import tqdm
 
-    from fyp_humanoid.data.arctic.gt import build_mano_layers
-    from fyp_humanoid.data.arctic.objects import load_object_sequence
-    from fyp_humanoid.data.build import _contralateral_verts
-    from fyp_humanoid.constants import SIDES
-    from fyp_humanoid.utils import atomic_savez
+    from hand_motion._core.data.arctic.gt import build_mano_layers
+    from hand_motion._core.data.arctic.objects import load_object_sequence
+    from hand_motion._core.data.build import _contralateral_verts
+    from hand_motion._core.constants import SIDES
+    from hand_motion._core.utils import atomic_savez
 
     layers, _ = build_mano_layers(cfg.mano_dir)
     report = []
@@ -221,9 +221,9 @@ def occlusion_previews(directory, cfg, destination):
 
     import cv2
 
-    from fyp_humanoid.data.arctic.objects import load_object_sequence
-    from fyp_humanoid.data import load_recording, load_sequence
-    from fyp_humanoid.geometry import project_joints_cam
+    from hand_motion._core.data.arctic.objects import load_object_sequence
+    from hand_motion._core.data import load_recording, load_sequence
+    from hand_motion._core.geometry import project_joints_cam
 
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)

@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from fyp_humanoid.data.extract import extract_arrays
-from fyp_humanoid.demo.state import footage_signature
-from fyp_humanoid.demo.video import boxes_from_detections, camera_matrix, make_recording
+from hand_motion._core.data.extract import extract_arrays
+from hand_motion._core.demo.state import footage_signature
+from hand_motion._core.demo.video import boxes_from_detections, camera_matrix, make_recording
 
 
 def test_calibration_resizes_without_changing_projection_rays():

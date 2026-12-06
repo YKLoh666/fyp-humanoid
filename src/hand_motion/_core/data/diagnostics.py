@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 from tqdm.auto import tqdm
 
-from fyp_humanoid.constants import SIDES, WRIST
-from fyp_humanoid.utils import runs
+from hand_motion._core.constants import SIDES, WRIST
+from hand_motion._core.utils import runs
 
 
 def side_stats(P, G):

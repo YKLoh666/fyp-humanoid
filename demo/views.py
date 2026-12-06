@@ -7,8 +7,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from plotly.utils import PlotlyJSONEncoder
 
-from fyp_humanoid.constants import MANO_EDGES
-from fyp_humanoid.demo.demonstration import COLORS, LABELS
+from hand_motion._core.constants import MANO_EDGES
+from hand_motion._core.demo.demonstration import COLORS, LABELS
 
 
 def pose_plot(tracks, frame, sides, relative, reference=None):

@@ -7,9 +7,9 @@ from pathlib import Path
 
 import numpy as np
 
-from fyp_humanoid.config import Config
-from fyp_humanoid.refinement.neural import checkpoint, infer_prepared, mano_digest, prepare, train
-from fyp_humanoid.utils import atomic_write_text
+from hand_motion._core.config import Config
+from hand_motion._core.refinement.neural import checkpoint, infer_prepared, mano_digest, prepare, train
+from hand_motion._core.utils import atomic_write_text
 
 STUDY_METHODS = (
     "raw",
@@ -94,15 +94,16 @@ def train_pipeline(training, validation, motion, config, destination, parameters
             for key in ("epoch", "epochs_trained", "initialization_selected", "score", "metrics")
         }
     files = [Path(parameters), Config().work_dir / "splits.json"]
+    package_root = Path(__file__).resolve().parents[1]
     files.extend(
-        Path(__file__).parent / name
+        package_root / name
         for name in (
-            "pipeline.py",
-            "neural.py",
-            "motion.py",
-            "metrics.py",
+            "refinement/pipeline.py",
+            "refinement/neural.py",
+            "refinement/motion.py",
+            "evaluation/metrics.py",
             "config.py",
-            "tuning.py",
+            "evaluation/tuning.py",
         )
     )
     for stage in ("orientation", "wrist"):

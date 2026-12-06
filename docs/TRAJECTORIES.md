@@ -5,7 +5,7 @@ The refiner exports one compressed NumPy archive per recording and method. The h
 ## Produce an export
 
 ```bash
-.venv/bin/python -m fyp_humanoid.cli refine \
+.venv/bin/python -m hand_motion.cli refine \
   --sequences work/seqs/s06/box_grab_01.npz --split test \
   --methods refined --output work/study/refined
 ```

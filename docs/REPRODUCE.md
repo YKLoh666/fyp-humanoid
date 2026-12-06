@@ -20,7 +20,7 @@ export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
 .venv/bin/python scripts/03_train_neural.py
 .venv/bin/python scripts/04_evaluate.py --split val --output work/study/eval_val
 .venv/bin/python scripts/04_evaluate.py --split test --output work/study/eval_test
-.venv/bin/python -m fyp_humanoid.cli report work/study/eval_test
+.venv/bin/python -m hand_motion.cli report work/study/eval_test
 ```
 
 Tuning fits the optional constant-rotation control on training recordings and tunes each smoothing family on s05. Saved parameters are in `work/study/tuning/parameters.json`.
@@ -47,7 +47,7 @@ Primary scores use matching detected frames. `common` includes supported short g
 ## Export
 
 ```bash
-.venv/bin/python -m fyp_humanoid.cli refine --split test --methods refined --output work/study/refined
+.venv/bin/python -m hand_motion.cli refine --split test --methods refined --output work/study/refined
 ```
 
 The pipeline needs predictions, confidence, timing, crop geometry and MANO during inference. It uses complete motion segments offline. Camera-space estimates require an additional transform for a world- or robot-frame consumer. See [the handoff specification](TRAJECTORIES.md).

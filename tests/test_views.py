@@ -1,7 +1,7 @@
 import numpy as np
 
 from demo.views import pose_sequence_html, pose_sequence_plot
-from fyp_humanoid.demo.demonstration import _anchor_pixels_to_box
+from hand_motion._core.demo.demonstration import _anchor_pixels_to_box
 
 
 def test_projection_anchor_centres_hand_in_detection_box():

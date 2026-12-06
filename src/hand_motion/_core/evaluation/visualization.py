@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fyp_humanoid.constants import BONE_PARENTS, SIDES
+from hand_motion._core.constants import BONE_PARENTS, SIDES
 
 COLORS = [
     (31, 119, 180),
@@ -326,7 +326,7 @@ def export_overlay_video(
 
 def compare_recording(recording, configs, methods, checkpoints, destination):
     """Build matched 3D and RGB views for the chosen recording."""
-    from fyp_humanoid.refinement.motion import refine
+    from hand_motion._core.refinement.motion import refine
 
     sources = {}
     if np.isfinite(recording.gt).any():

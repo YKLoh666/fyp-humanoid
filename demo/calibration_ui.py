@@ -9,7 +9,7 @@ import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
 
-from fyp_humanoid.demo.calibration import (
+from hand_motion._core.demo.calibration import (
     MAX_VIEWS,
     MIN_VIEWS,
     calibrate_camera,

@@ -6,8 +6,8 @@ import json
 import numpy as np
 import pytest
 
-from fyp_humanoid.demo.state import footage_signature
-from fyp_humanoid.demo.demonstration import (
+from hand_motion._core.demo.state import footage_signature
+from hand_motion._core.demo.demonstration import (
     attach_reference,
     compare_metrics,
     dataset_model,

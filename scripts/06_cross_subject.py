@@ -9,15 +9,15 @@ import numpy as np
 import pandas as pd
 import torch
 
-from fyp_humanoid.config import Config, MotionConfig, NeuralConfig
-from fyp_humanoid.data import load_recording
-from fyp_humanoid.evaluation.evaluate import summarize_outputs
-from fyp_humanoid.evaluation.metrics import paired_intervals
-from fyp_humanoid.refinement.neural import train
-from fyp_humanoid.refinement.pipeline import STUDY_METHODS, digest, verify_policy
-from fyp_humanoid.evaluation.report import render_report
-from fyp_humanoid.evaluation.tuning import fit_rotation_calibration, tune
-from fyp_humanoid.utils import atomic_write_text
+from hand_motion._core.config import Config, MotionConfig, NeuralConfig
+from hand_motion._core.data import load_recording
+from hand_motion._core.evaluation.evaluate import summarize_outputs
+from hand_motion._core.evaluation.metrics import paired_intervals
+from hand_motion._core.refinement.neural import train
+from hand_motion._core.refinement.pipeline import STUDY_METHODS, digest, verify_policy
+from hand_motion._core.evaluation.report import render_report
+from hand_motion._core.evaluation.tuning import fit_rotation_calibration, tune
+from hand_motion._core.utils import atomic_write_text
 
 
 def read(path):
@@ -243,20 +243,20 @@ def main():
     keys = sorted(key for key, role in original.items() if role != "excluded")
     subjects = sorted({key.split("/")[0] for key in keys})
     folds = folds_for(subjects)
-    source = Path(__file__).resolve().parents[1] / "src/fyp_humanoid"
+    source = Path(__file__).resolve().parents[1] / "src/hand_motion/_core"
     files = [Path(__file__).resolve(), cfg.work_dir / "splits.json"]
     files.extend(
         source / name
         for name in (
             "config.py",
-            "neural.py",
-            "pipeline.py",
-            "motion.py",
-            "metrics.py",
-            "tuning.py",
-            "data.py",
-            "evaluate.py",
-            "report.py",
+            "refinement/neural.py",
+            "refinement/pipeline.py",
+            "refinement/motion.py",
+            "evaluation/metrics.py",
+            "evaluation/tuning.py",
+            "data/records.py",
+            "evaluation/evaluate.py",
+            "evaluation/report.py",
         )
     )
     files.extend(cfg.seq_dir / f"{key}.npz" for key in keys)

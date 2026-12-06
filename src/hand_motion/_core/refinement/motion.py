@@ -10,10 +10,10 @@ from scipy.signal import savgol_filter
 from scipy.sparse.linalg import spsolve
 from scipy.spatial.transform import Rotation, Slerp
 
-from fyp_humanoid.config import Config
-from fyp_humanoid.constants import ARCTIC_TO_OPENPOSE, TIP_VERTEX_IDS
-from fyp_humanoid.data import interpolate, supported
-from fyp_humanoid.utils import runs
+from hand_motion._core.config import Config
+from hand_motion._core.constants import ARCTIC_TO_OPENPOSE, TIP_VERTEX_IDS
+from hand_motion._core.data import interpolate, supported
+from hand_motion._core.utils import runs
 
 METHODS = (
     "orientation_refined",
@@ -139,7 +139,7 @@ def refine(recording, side, config, method="stabilized", checkpoint=None):
     if method not in METHODS:
         raise ValueError(f"unknown method {method}")
     if method in ("orientation_refined", "wrist_refined", "refined"):
-        from fyp_humanoid.refinement.pipeline import predict_pipeline
+        from hand_motion._core.refinement.pipeline import predict_pipeline
 
         return predict_pipeline(recording, side, config, method, checkpoint)
     if method == "calibrated":

@@ -13,8 +13,8 @@ import streamlit.components.v1 as components
 from calibration_ui import render_calibration
 from views import metric_plot, pose_sequence_html, pose_sequence_plot, trajectory_plot
 
-from fyp_humanoid.demo.state import DESCRIPTIONS, footage_signature, projection_key
-from fyp_humanoid.demo.demonstration import (
+from hand_motion._core.demo.state import DESCRIPTIONS, footage_signature, projection_key
+from hand_motion._core.demo.demonstration import (
     LABELS,
     METHODS,
     METRICS,
@@ -27,7 +27,7 @@ from fyp_humanoid.demo.demonstration import (
     render_video,
     rgb_color,
 )
-from fyp_humanoid.demo.video import process_video
+from hand_motion._core.demo.video import process_video
 
 ERRORS = (ValueError, TypeError, RuntimeError, OSError, KeyError, subprocess.SubprocessError, cv2.error)
 

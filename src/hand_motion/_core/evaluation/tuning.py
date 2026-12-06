@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import optuna
 
-from fyp_humanoid.evaluation.evaluate import evaluate
-from fyp_humanoid.evaluation.metrics import summarize
+from hand_motion._core.evaluation.evaluate import evaluate
+from hand_motion._core.evaluation.metrics import summarize
 
 
 def fit_rotation_calibration(training, destination, min_detections=50):

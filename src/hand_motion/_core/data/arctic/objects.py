@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as Rot
 
-from fyp_humanoid.geometry import world_to_cam
+from hand_motion._core.geometry import world_to_cam
 
 MM = 1e-3
 ARTI_AXIS = np.array([0.0, 0.0, -1.0])      # ARCTIC articulates the top part about the template -z axis (angle >= 0)

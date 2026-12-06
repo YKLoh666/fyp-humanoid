@@ -11,20 +11,20 @@ from tqdm.auto import tqdm
 
 import traceback
 
-from fyp_humanoid.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
-from fyp_humanoid.data.arctic.gt import build_mano_layers, canonical_bone_lengths, gt_world_joints
-from fyp_humanoid.data.arctic.objects import load_object_sequence
-from fyp_humanoid.constants import SIDES, MANO_EDGES, FINGERTIP_INDICES
-from fyp_humanoid.data.diagnostics import side_stats
-from fyp_humanoid.data.extract import extract_arrays
-from fyp_humanoid.geometry import (
+from hand_motion._core.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
+from hand_motion._core.data.arctic.gt import build_mano_layers, canonical_bone_lengths, gt_world_joints
+from hand_motion._core.data.arctic.objects import load_object_sequence
+from hand_motion._core.constants import SIDES, MANO_EDGES, FINGERTIP_INDICES
+from hand_motion._core.data.diagnostics import side_stats
+from hand_motion._core.data.extract import extract_arrays
+from hand_motion._core.geometry import (
     cam_to_world, scaled_intrinsics, world_to_cam,
     rotation_matrix_to_6d, axis_angle_to_matrix,
     estimate_wrist_rotation_from_joints,
 )
-from fyp_humanoid.utils import atomic_savez, cached
-from fyp_humanoid.data.visibility import mine_visibility_masks, visibility_arrays
-from fyp_humanoid.data.wilor import LazyPipe, get_device, infer_frame, iter_frames, run_wilor_seq
+from hand_motion._core.utils import atomic_savez, cached
+from hand_motion._core.data.visibility import mine_visibility_masks, visibility_arrays
+from hand_motion._core.data.wilor import LazyPipe, get_device, infer_frame, iter_frames, run_wilor_seq
 
 
 # ------------------------------------------------------------------ paths

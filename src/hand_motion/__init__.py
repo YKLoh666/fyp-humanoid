@@ -1,6 +1,6 @@
 """Public RGB-video to hand-joint utility for downstream motion consumers."""
 
-from fyp_humanoid.config import MotionConfig
+from hand_motion._core.config import MotionConfig
 
 from .config import (
     CameraSettings,

@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
-from fyp_humanoid.demo.state import projection_key
+from hand_motion._core.demo.state import projection_key
 
 
 def test_replacing_reference_hides_previous_projected_video(tmp_path):

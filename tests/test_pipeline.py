@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from fyp_humanoid import pipeline
-from fyp_humanoid.config import MotionConfig
-from fyp_humanoid.refinement.neural import loss
+from hand_motion._core.refinement import pipeline
+from hand_motion._core.config import MotionConfig
+from hand_motion._core.refinement.neural import loss
 
 
 def test_centered_wrist_loss_ignores_constant_offset_and_has_finite_gradient():

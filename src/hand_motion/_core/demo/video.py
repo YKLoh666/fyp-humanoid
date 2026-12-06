@@ -11,16 +11,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from fyp_humanoid.demo.calibration import profile_for_video
-from fyp_humanoid.config import Config
-from fyp_humanoid.constants import SIDES
-from fyp_humanoid.data import Recording
-from fyp_humanoid.demo.demonstration import METHODS, export_methods
-from fyp_humanoid.data.extract import extract_arrays, select_hands
-from fyp_humanoid.geometry import crop_rotation
-from fyp_humanoid.refinement.pipeline import verify_policy
-from fyp_humanoid.utils import atomic_savez
-from fyp_humanoid.data.wilor import LazyPipe, infer_frame
+from hand_motion._core.demo.calibration import profile_for_video
+from hand_motion._core.config import Config
+from hand_motion._core.constants import SIDES
+from hand_motion._core.data import Recording
+from hand_motion._core.demo.demonstration import METHODS, export_methods
+from hand_motion._core.data.extract import extract_arrays, select_hands
+from hand_motion._core.geometry import crop_rotation
+from hand_motion._core.refinement.pipeline import verify_policy
+from hand_motion._core.utils import atomic_savez
+from hand_motion._core.data.wilor import LazyPipe, infer_frame
 
 
 def camera_matrix(width, height, horizontal_fov=60.0, original_k=None, original_size=None):
@@ -261,7 +261,7 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
     return destination
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
     parser.add_argument("--seconds", type=float, default=10.)
@@ -269,7 +269,7 @@ def main():
     parser.add_argument("--hand-confidence", type=float, default=.5)
     parser.add_argument("--intrinsics", type=Path, help='JSON with {"K": [[...], ...]}')
     parser.add_argument("--output", type=Path, default=Path("work/demo"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     profile = json.loads(args.intrinsics.read_text()) if args.intrinsics else None
     path = process_video(args.video, args.output, args.seconds, args.horizontal_fov,
                          camera_profile=profile, hand_confidence=args.hand_confidence,

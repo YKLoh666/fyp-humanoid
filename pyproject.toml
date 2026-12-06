@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [project.scripts]
-hand-motion = "fyp_humanoid.cli:main"
+hand-motion = "hand_motion.cli:main"
 
 [dependency-groups]
 dev = [
@@ -43,7 +43,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fyp_humanoid", "src/hand_motion"]
+packages = ["src/hand_motion"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

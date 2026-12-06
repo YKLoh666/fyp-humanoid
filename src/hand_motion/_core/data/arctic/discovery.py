@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from fyp_humanoid.utils import atomic_write_text
+from hand_motion._core.utils import atomic_write_text
 
 
 @dataclass(frozen=True)

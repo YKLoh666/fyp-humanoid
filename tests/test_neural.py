@@ -3,9 +3,9 @@ import pytest
 import torch
 from scipy.spatial.transform import Rotation
 
-from fyp_humanoid.config import Config, MotionConfig, NeuralConfig
-from fyp_humanoid.refinement.motion import decode
-from fyp_humanoid.refinement.neural import JointDecoder, ResidualModel, exponential, infer_prepared, prepare
+from hand_motion._core.config import Config, MotionConfig, NeuralConfig
+from hand_motion._core.refinement.motion import decode
+from hand_motion._core.refinement.neural import JointDecoder, ResidualModel, exponential, infer_prepared, prepare
 
 
 def test_exponential_has_finite_zero_gradients_and_proper_rotations():
@@ -37,7 +37,7 @@ def test_compact_decoder_matches_mano_and_backpropagates():
 
 @pytest.mark.parametrize("objective", ["orientation", "wrist"])
 def test_identity_chunking_and_geometry_preservation(objective):
-    from fyp_humanoid.data import load_recording
+    from hand_motion._core.data import load_recording
 
     files = sorted(Config().seq_dir.glob("s05/*.npz"))
     if not files or not (Config().mano_dir / "mano/MANO_RIGHT.pkl").exists():
@@ -62,7 +62,7 @@ def test_identity_chunking_and_geometry_preservation(objective):
             aperture(full["joints"])[valid], aperture(base["joints"])[valid], atol=3e-7
         )
         if objective == "wrist":
-            from fyp_humanoid.utils import runs
+            from hand_motion._core.utils import runs
 
             for a, b in runs(valid):
                 np.testing.assert_allclose(
@@ -73,7 +73,7 @@ def test_identity_chunking_and_geometry_preservation(objective):
 
 @pytest.mark.parametrize("objective", ["orientation", "wrist"])
 def test_loss_masks_invalid_gt_and_backpropagates(objective):
-    from fyp_humanoid.refinement.neural import loss
+    from hand_motion._core.refinement.neural import loss
 
     local = torch.randn(2, 31, 21, 3, requires_grad=True)
     wrist = torch.randn(2, 31, 3, requires_grad=True)
@@ -91,7 +91,7 @@ def test_loss_masks_invalid_gt_and_backpropagates(objective):
 def test_correction_type_survives_checkpoint_loading(tmp_path):
     from dataclasses import asdict
 
-    from fyp_humanoid.refinement.neural import checkpoint
+    from hand_motion._core.refinement.neural import checkpoint
 
     if not (Config().mano_dir / "mano/MANO_RIGHT.pkl").exists():
         pytest.skip("MANO required")

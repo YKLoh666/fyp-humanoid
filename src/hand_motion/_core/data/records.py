@@ -6,10 +6,10 @@ from pathlib import Path
 
 import numpy as np
 
-from fyp_humanoid.config import Config
-from fyp_humanoid.constants import SIDES
-from fyp_humanoid.geometry import crop_rotation
-from fyp_humanoid.utils import runs
+from hand_motion._core.config import Config
+from hand_motion._core.constants import SIDES
+from hand_motion._core.geometry import crop_rotation
+from hand_motion._core.utils import runs
 
 
 @dataclass

@@ -8,10 +8,10 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from fyp_humanoid.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
-from fyp_humanoid.data.build import det_cache_path, is_done, run_all
-from fyp_humanoid.config import Config
-from fyp_humanoid.data.diagnostics import bias_by_subject, rebuild_index
+from hand_motion._core.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
+from hand_motion._core.data.build import det_cache_path, is_done, run_all
+from hand_motion._core.config import Config
+from hand_motion._core.data.diagnostics import bias_by_subject, rebuild_index
 
 
 # --------------------------------------------------------------------- helpers
@@ -51,7 +51,7 @@ def _build_cfg(a, **overrides) -> Config:
 def _shard_child_cmd(a, i: int, m: int) -> list[str]:
     """Rebuild the same CLI for one shard; parent's
     purge already ran, and the parent rebuilds the index."""
-    cmd = [sys.executable, "-m", "fyp_humanoid.cli", "build"]
+    cmd = [sys.executable, "-m", "hand_motion.cli", "build"]
     if a.data_root:
         cmd += ["--data-root", str(a.data_root)]
     if a.mano_dir:

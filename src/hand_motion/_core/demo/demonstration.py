@@ -13,14 +13,14 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from fyp_humanoid.config import MotionConfig
-from fyp_humanoid.constants import MANO_EDGES, SIDES
-from fyp_humanoid.data import load_recording
-from fyp_humanoid.demo.state import projection_key
-from fyp_humanoid.refinement.export import export
-from fyp_humanoid.evaluation.metrics import motion_metrics
-from fyp_humanoid.refinement.pipeline import verify_policy
-from fyp_humanoid.utils import atomic_savez
+from hand_motion._core.config import MotionConfig
+from hand_motion._core.constants import MANO_EDGES, SIDES
+from hand_motion._core.data import load_recording
+from hand_motion._core.demo.state import projection_key
+from hand_motion._core.refinement.export import export
+from hand_motion._core.evaluation.metrics import motion_metrics
+from hand_motion._core.refinement.pipeline import verify_policy
+from hand_motion._core.utils import atomic_savez
 
 LABELS = {
     "raw": "Original WiLoR", "linear": "Gap filling", "savgol": "Savitzky–Golay smoothing",

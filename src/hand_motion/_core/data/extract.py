@@ -7,8 +7,8 @@ detector omitted them — callers must tolerate NaN in those slots.
 """
 import numpy as np
 
-from fyp_humanoid.constants import N_JOINTS, SIDES, WRIST
-from fyp_humanoid.geometry import crop_angle_deg, crop_rotation, crop_to_full_translation
+from hand_motion._core.constants import N_JOINTS, SIDES, WRIST
+from hand_motion._core.geometry import crop_angle_deg, crop_rotation, crop_to_full_translation
 
 
 def select_hands(dets):

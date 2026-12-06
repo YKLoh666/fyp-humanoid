@@ -129,9 +129,9 @@ Use a few predetermined clips that show both strengths and failures for the pres
 To process a clip without Streamlit, use the same adapter directly.
 
 ```bash
-.venv/bin/python -m fyp_humanoid.demo.video data/demo_clips/handover.mp4 --seconds 5
+.venv/bin/python -m hand_motion.cli video data/demo_clips/handover.mp4 --seconds 5
 # With measured calibration
-.venv/bin/python -m fyp_humanoid.demo.video my_clip.mp4 --seconds 10 --intrinsics camera.json
+.venv/bin/python -m hand_motion.cli video my_clip.mp4 --seconds 10 --intrinsics camera.json
 ```
 
 All generated demonstration data is isolated under `work/demo/`. Stop the app before deleting that folder if you no longer need its outputs. Existing paper results remain in `work/study/` and `work/cross_subject/`.

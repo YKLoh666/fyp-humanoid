@@ -11,12 +11,12 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
-from fyp_humanoid.config import Config, NeuralConfig
-from fyp_humanoid.constants import ARCTIC_TO_OPENPOSE, TIP_VERTEX_IDS
-from fyp_humanoid.data import interpolate
-from fyp_humanoid.evaluation.metrics import motion_metrics
-from fyp_humanoid.refinement.motion import decode, interpolate_rotations, mano_layer, refine
-from fyp_humanoid.utils import runs
+from hand_motion._core.config import Config, NeuralConfig
+from hand_motion._core.constants import ARCTIC_TO_OPENPOSE, TIP_VERTEX_IDS
+from hand_motion._core.data import interpolate
+from hand_motion._core.evaluation.metrics import motion_metrics
+from hand_motion._core.refinement.motion import decode, interpolate_rotations, mano_layer, refine
+from hand_motion._core.utils import runs
 
 RADIUS = 15
 
@@ -332,7 +332,7 @@ def checkpoint(path, modified):
 
 
 def validation(prepared, model, decoder, motion, reference):
-    from fyp_humanoid.refinement.pipeline import selection_score
+    from hand_motion._core.refinement.pipeline import selection_score
 
     metrics = validation_reference(prepared, model, decoder, motion)
     score, feasible = selection_score(metrics, reference, model.config.objective)

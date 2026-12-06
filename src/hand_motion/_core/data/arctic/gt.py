@@ -2,7 +2,7 @@
 import numpy as np
 import torch
 
-from fyp_humanoid.constants import ARCTIC_TO_OPENPOSE, SIDES, TIP_VERTEX_IDS, MANO_EDGES
+from hand_motion._core.constants import ARCTIC_TO_OPENPOSE, SIDES, TIP_VERTEX_IDS, MANO_EDGES
 
 
 def build_mano_layers(mano_dir):

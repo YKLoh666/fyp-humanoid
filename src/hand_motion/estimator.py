@@ -8,7 +8,7 @@ from typing import Protocol, Sequence
 
 import numpy as np
 
-from fyp_humanoid.demo.video import process_video
+from hand_motion._core.demo.video import process_video
 
 from .config import EstimatorSettings
 from .sequence import JointSequence

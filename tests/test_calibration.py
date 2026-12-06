@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from fyp_humanoid.demo.calibration import (
+from hand_motion._core.demo.calibration import (
     calibrate_camera,
     checkerboard_svg,
     detect_board,
