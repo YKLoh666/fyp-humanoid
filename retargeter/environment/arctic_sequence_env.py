@@ -134,6 +134,26 @@ on the block.
   carries in the window, while following: ``exp(-tilt / upright_tilt_deg)`` if
   the robot's bottle is on the block, else 0.
 * Episode metrics ``final_tilt_deg`` and ``final_on_block``.
+
+Many demonstrations (2026-12-07, ``configs/general_carry_sac.yaml``; off by default)
+----------------------------------------------------------------------------------
+* ``demos``: a demo set (``simulation/demos.py``): many people's recordings of handling the bottle,
+  each with its one-hand segments (a carry: pick up, carry, put down; or a pickup before the other
+  hand joins). Each episode is one segment of the policy's hand (``active_sides``, exactly one) of
+  one recording: the scene switches to its retargeted hands (``ArcticGrabScene.set_sequence``) and
+  its rest pose, the episode window is the segment, and the reference is that person's recorded
+  bottle (carried over to the episode's bottle with ``bottles``). The recording and segment come
+  from a snapshot, ``reset(options={"demo", "segment"})``, ``demo_id`` / ``segment``, or a seeded
+  draw from ``demo_split`` (seeds in ``demo_split_seeds`` draw from that split instead, so checkpoint
+  choice and tests use people never trained on).
+* ``hand_sources``: which retargeting drives the hands, drawn per episode with these weights:
+  ``exact`` (motion-capture hands) or ``estimated`` (the video estimate of the same recording; only
+  segments where it is reliable). ``hand_source`` fixes one. The person's bottle and the labels are
+  the recorded ones either way: the policy learns to carry the bottle as the person did from
+  video-quality hands.
+* Episode metrics ``condition_demo``, ``condition_subject``, ``condition_segment``,
+  ``condition_segment_kind`` and ``condition_hand_source``.
+The observation is unchanged, so policies of the skill chains warm-start on a demo set.
 """
 
 from __future__ import annotations
@@ -153,6 +173,10 @@ from environment.arctic_grasp_env import CONTACT_FORCE, _rotation_angle
 from simulation.arctic_grab import FLEXION_COMMAND_INDICES, ArcticGrabScene, grab_config
 from simulation.arctic_object import object_module
 from simulation.arctic_reference import ObjectReference, build_reference
+from simulation.demos import KINDS as SEGMENT_KINDS
+from simulation.demos import SOURCES as HAND_SOURCES
+from simulation.demos import demo_ids, demo_reference, load_demo_set
+from simulation.demos import resolve as resolve_project_path
 from simulation.bottles import (
     DESCRIPTOR_SIZE,
     KETCHUP_ID,
@@ -302,6 +326,20 @@ class ArcticSequenceConfig:
     bottle_id: str | None = None  # always this bottle (evaluation)
     # The bottle's shape descriptor (simulation.bottles.shape_descriptor) in the observation.
     observe_shape: bool = False
+    # --- Many demonstrations (simulation/demos.py, configs/general_carry_sac.yaml); off by default. ---
+    # A demo set (demos.json): each episode is one segment of one person's recording, of the hand in
+    # active_sides (exactly one).
+    demos: str | None = None
+    demo_split: str = "train"  # the split episodes draw their recording from
+    # Episode seeds that draw from another split, e.g. {"validation": [60, 79], "test": [80, 99]}.
+    demo_split_seeds: dict[str, list[int]] | None = None
+    demo_id: str | None = None  # always this recording (evaluation)
+    segment: int | None = None  # always this segment of demo_id (index into its segments)
+    segment_kinds: tuple[str, ...] = SEGMENT_KINDS
+    # Which retargeting drives the hands, drawn with these weights per episode: "exact" (motion
+    # capture) and/or "estimated" (video); None = exact only. hand_source fixes one.
+    hand_sources: dict[str, float] | None = None
+    hand_source: str | None = None
     rewards: SequenceRewardWeights = field(default_factory=SequenceRewardWeights)
 
     def __post_init__(self) -> None:
@@ -334,6 +372,31 @@ class ArcticSequenceConfig:
             raise ValueError(f"bottle splits must be among {splits}")
         if any(len(seeds) != 2 or int(seeds[0]) > int(seeds[1]) for seeds in (self.bottle_split_seeds or {}).values()):
             raise ValueError("bottle_split_seeds maps a split to [first seed, last seed]")
+        if self.demos is None:
+            if (self.demo_id, self.segment, self.hand_source, self.hand_sources, self.demo_split_seeds) != (None,) * 5:
+                raise ValueError("demo_id, segment, hand_source(s) and demo_split_seeds need a demo set (demos)")
+        else:
+            if self.object_name != "ketchup":
+                raise ValueError("a demo set is recordings of the ketchup bottle: object_name must be 'ketchup'")
+            if len(self.active_sides) != 1:
+                raise ValueError("a demo set trains one hand's segments: active_sides must name exactly one hand")
+            if self.start_states is not None or self.horizon_frame is not None or self.random_start_probability > 0:
+                raise ValueError("demo segments are whole episodes: no state bank, horizon or random starts")
+            if self.segment is not None and self.demo_id is None:
+                raise ValueError("segment needs demo_id (segments are numbered per recording)")
+            if not self.segment_kinds or any(kind not in SEGMENT_KINDS for kind in self.segment_kinds):
+                raise ValueError(f"segment_kinds must be among {SEGMENT_KINDS}")
+            weights = self.hand_sources or {}
+            if any(name not in HAND_SOURCES for name in weights) or any(float(w) < 0 for w in weights.values()) or (
+                weights and sum(float(w) for w in weights.values()) <= 0
+            ):
+                raise ValueError(f"hand_sources maps some of {HAND_SOURCES} to nonnegative weights (not all 0)")
+            if self.hand_source is not None and self.hand_source not in HAND_SOURCES:
+                raise ValueError(f"hand_source must be one of {HAND_SOURCES}")
+            if self.demo_split not in splits or any(name not in splits for name in (self.demo_split_seeds or {})):
+                raise ValueError(f"demo splits must be among {splits}")
+            if any(len(seeds) != 2 or int(seeds[0]) > int(seeds[1]) for seeds in (self.demo_split_seeds or {}).values()):
+                raise ValueError("demo_split_seeds maps a split to [first seed, last seed]")
 
 
 def evaluation_config(config: ArcticSequenceConfig) -> ArcticSequenceConfig:
@@ -352,35 +415,81 @@ class ArcticSequenceEnv(gym.Env):
         super().__init__()
         self.config = config
         module = object_module(config.object_name)
-        self.reference = reference = build_reference(config.object_name)
-        retarget_dir = Path(config.retarget_dir) if config.retarget_dir else module.RETARGET_DIR
-        self.start_frame = (
-            max(0, reference.first_contact - config.lead_frames) if config.start_frame is None else config.start_frame
-        )
-        self.end_frame = reference.frame_count - 1 if config.end_frame is None else config.end_frame
+        # A demo set (simulation/demos.py): every episode one segment of one person's recording.
+        self._demos = load_demo_set(config.demos) if config.demos else None
+        self._demo: tuple[str, int, str] | None = None  # (recording, segment, hand source) of the episode
+        sequence_overrides: dict[str, Any] = {}
+        if self._demos is not None:
+            demo_id, index, source = self._initial_demo()
+            demo = self._demos[demo_id]
+            reference = demo_reference(demo)
+            paths = demo.sources[source]
+            retarget_dir = resolve_project_path(paths.retarget_dir)
+            sequence_overrides = {
+                "sequence_path": resolve_project_path(paths.sequence_path), "keypoint_array": paths.keypoint_array,
+            }
+            start_frame, end_frame = demo.segments[index].start, demo.segments[index].end
+            self._demo = (demo_id, index, source)
+        else:
+            reference = build_reference(config.object_name)
+            retarget_dir = Path(config.retarget_dir) if config.retarget_dir else module.RETARGET_DIR
+            start_frame = (
+                max(0, reference.first_contact - config.lead_frames) if config.start_frame is None else config.start_frame
+            )
+            end_frame = reference.frame_count - 1 if config.end_frame is None else config.end_frame
+        self.reference = reference
         grab = grab_config(
             config.object_name,
             object_config=reference.object_config,
             rest_pose=reference.poses[0],  # standing on the block; the block goes under it
-            start_frame=self.start_frame,
+            start_frame=start_frame,
             grip=config.grip,
             sides=SIDES,
             ghost=config.ghost,
+            **sequence_overrides,
             **({"torque_limit": config.finger_torque_limit} if config.finger_torque_limit is not None else {}),
         )
         self._owns_scene = scene is None
         self.scene = ArcticGrabScene(retarget_dir, grab) if scene is None else scene
-        self.end_frame = min(self.end_frame, self.scene.frame_count - 1)
-        if not self.start_frame < self.end_frame:
-            raise ValueError("start_frame must be before end_frame")
+        if self._demos is not None and scene is None:
+            self.scene.sequence_key = (self._demo[0], self._demo[2])
+            self.scene.object_demo = self._demo[0]
         self.steps_per_frame = int(round(1.0 / (grab.fps * grab.timestep)))
+        self.frame_time = 1.0 / grab.fps
         if self.scene.bottle_id is not None:
             raise ValueError("build environments on a shared scene before it switches to another bottle")
+        # The person's own bottle's centre of mass (object frame), for the playback rates.
+        self._person_local_com = self.scene.model.body_ipos[self.scene.object_body].copy()
         # The person's recorded object; with a bottle set, self.reference is its motion carried over to
         # the bottle the scene holds (_derive_object), with the same labels.
         self.person_reference = reference
         self._bottles = load_bottle_set(config.bottles) if config.bottles else None
         self._bottle_rest: dict[str, np.ndarray] = {}
+        self._demo_bottle_rest: dict[tuple[str, str], np.ndarray] = {}
+        # Per active hand: 16 finger residuals, the hand shift, the squeeze.
+        self.per_hand = 16 + (3 if config.hand_offset_scale > 0 else 0) + (1 if config.grip_scale > 0 else 0)
+        self.action_size = len(config.active_sides) * self.per_hand
+        self.flexion = np.zeros(16)
+        self.flexion[list(FLEXION_COMMAND_INDICES)] = 1.0
+        # Slowed playback steps the scene's clock (exactly ``rate`` recorded frames per step); without
+        # it the episode counts one frame per step, as before.
+        self.clocked = config.playback_max_speed is not None
+        self._set_window(start_frame, end_frame)
+        self._bank: dict[str, Any] | None = None
+        self.action_space = spaces.Box(-1.0, 1.0, shape=(self.action_size,), dtype=np.float32)
+        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(self._observation_size(),), dtype=np.float32)
+        self.start_frames = self._valid_starts() if self._demos is None else []
+        self._episode_conditions: dict[str, float | None] = {}
+
+    def _set_window(self, start_frame: int, end_frame: int) -> None:
+        """The episode window of the person's recording (``person_reference``) and everything that depends
+        on it: the object the scene holds (``_derive_object``), carries, playback rates, the horizon."""
+        config = self.config
+        reference = self.person_reference
+        self.start_frame = int(start_frame)
+        self.end_frame = min(int(end_frame), self.scene.frame_count - 1)
+        if not self.start_frame < self.end_frame:
+            raise ValueError("start_frame must be before end_frame")
         self._derive_object()
         self.carrying = reference.carrying()
         self.reference_rise = reference.lowest - reference.support_top
@@ -388,32 +497,120 @@ class ArcticSequenceEnv(gym.Env):
         self.segments = [segment for segment in reference.carry_segments if segment[1] >= self.start_frame]
         self.first_carry = self.segments[0][0] if self.segments else self.end_frame + 1
         self.q_ref = self.scene.q_ref
-        # Per active hand: 16 finger residuals, the hand shift, the squeeze.
-        self.per_hand = 16 + (3 if config.hand_offset_scale > 0 else 0) + (1 if config.grip_scale > 0 else 0)
-        self.action_size = len(config.active_sides) * self.per_hand
-        self.flexion = np.zeros(16)
-        self.flexion[list(FLEXION_COMMAND_INDICES)] = 1.0
-        self.frame_time = 1.0 / grab.fps
-        # Slowed playback steps the scene's clock (exactly ``rate`` recorded frames per step); without
-        # it the episode counts one frame per step, as before.
-        self.clocked = config.playback_max_speed is not None
         self.rates = (
             None
             if config.playback_max_speed is None
             else playback_rates(
-                reference, self.reference_com, grab.fps, config.playback_max_speed,
-                config.playback_max_turn_deg, config.playback_min_rate,
+                reference, reference.centre_of_mass(self._person_local_com), self.scene.config.fps,
+                config.playback_max_speed, config.playback_max_turn_deg, config.playback_min_rate,
             )
         )
         # Runs of carrying / resting frames: displacement following measures from each one's start.
         self.run_ids = np.concatenate([[0], np.cumsum(np.diff(self.carrying.astype(int)) != 0)])
-        self._bank: dict[str, Any] | None = None
-        self.action_space = spaces.Box(-1.0, 1.0, shape=(self.action_size,), dtype=np.float32)
-        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(self._observation_size(),), dtype=np.float32)
         self.horizon = self.end_frame
         self.set_horizon(config.horizon_frame)
-        self.start_frames = self._valid_starts()
-        self._episode_conditions: dict[str, float | None] = {}
+
+    # --- demonstrations ------------------------------------------------------------------
+    @staticmethod
+    def _split_for_seed(seed: int | None, mapping: dict[str, list[int]] | None, default: str) -> str:
+        if seed is not None:
+            for name, (first, last) in (mapping or {}).items():
+                if int(first) <= int(seed) <= int(last):
+                    return name
+        return default
+
+    def _demo_choices(self, split: str, demo_id: str | None = None, source: str | None = None) -> list[tuple[str, int]]:
+        """(recording, segment) pairs of the policy's hand and segment kinds (usable with ``source``)."""
+        side = self.config.active_sides[0]
+        ids = [demo_id] if demo_id is not None else demo_ids(self._demos, split)
+        return [
+            (name, index) for name in ids
+            for index, _ in self._demos[name].side_segments(side, tuple(self.config.segment_kinds), source)
+        ]
+
+    def _initial_demo(self) -> tuple[str, int, str]:
+        """The recording the scene is built with: the configured one, else the split's first."""
+        config = self.config
+        if config.demo_id is not None and config.demo_id not in self._demos:
+            raise ValueError(f"unknown recording {config.demo_id!r} (demo set: {config.demos})")
+        source = config.hand_source or "exact"
+        choices = self._demo_choices(config.demo_split, config.demo_id, source)
+        if config.segment is not None:
+            choices = [choice for choice in choices if choice[1] == int(config.segment)]
+        if not choices:
+            raise ValueError(
+                f"the demo set {config.demos} has no {config.active_sides[0]} segment of kinds {tuple(config.segment_kinds)} "
+                f"in {config.demo_id or 'split ' + config.demo_split} usable with the {source} hands"
+            )
+        return choices[0][0], choices[0][1], source
+
+    def _draw_demo(self, seed: int | None, options: dict[str, Any]) -> tuple[str, int, str]:
+        """The episode's recording, segment and hand source: from ``options``, the config, else drawn
+        (seeded) from the seed's split."""
+        config = self.config
+        demo_id = options.get("demo") or config.demo_id
+        segment = options.get("segment", config.segment)
+        source = options.get("hand_source") or config.hand_source
+        if demo_id is not None and segment is not None:
+            index = int(segment)
+        else:
+            split = self._split_for_seed(seed, config.demo_split_seeds, config.demo_split)
+            choices = self._demo_choices(split, demo_id, source)
+            if not choices:
+                raise ValueError(f"no {config.active_sides[0]} segment to draw in split {split} ({config.demos})")
+            demo_id, index = choices[int(self.np_random.integers(len(choices)))]
+        if source is None:
+            demo, weights = self._demos[demo_id], dict(config.hand_sources or {"exact": 1.0})
+            names = [
+                name for name in HAND_SOURCES
+                if float(weights.get(name, 0.0)) > 0 and name in demo.sources
+                and (name != "estimated" or demo.segments[index].estimated)
+            ]
+            if len(names) > 1:
+                probabilities = np.asarray([float(weights[name]) for name in names])
+                source = names[int(self.np_random.choice(len(names), p=probabilities / probabilities.sum()))]
+            else:
+                source = names[0] if names else "exact"
+        return str(demo_id), int(index), str(source)
+
+    def _apply_demo(self, demo_id: str, index: int, source: str, bottle: str | None) -> None:
+        """Make the scene play ``demo_id``'s ``source`` hands with ``bottle`` (None or the ketchup: the
+        person's own) at that recording's rest pose, and this environment's window its segment ``index``."""
+        if demo_id not in self._demos:
+            raise ValueError(f"unknown recording {demo_id!r} (demo set: {self.config.demos})")
+        demo = self._demos[demo_id]
+        if not 0 <= index < len(demo.segments):
+            raise ValueError(f"{demo_id} has no segment {index}")
+        segment = demo.segments[index]
+        if segment.side not in self.config.active_sides:
+            raise ValueError(f"segment {index} of {demo_id} is the {segment.side} hand's; this policy drives {self.config.active_sides}")
+        if source not in demo.sources:
+            raise ValueError(f"{demo_id} has no {source} hands")
+        scene = self.scene
+        if scene.sequence_key != (demo_id, source):
+            paths = demo.sources[source]
+            scene.set_sequence(
+                resolve_project_path(paths.retarget_dir), resolve_project_path(paths.sequence_path), paths.keypoint_array,
+                key=(demo_id, source),
+            )
+        reference = demo_reference(demo)
+        bottle_id = None if bottle in (None, KETCHUP_ID) else bottle
+        if (scene.object_demo, scene.bottle_id) != (demo_id, bottle_id):
+            if bottle_id is None:
+                object_config, rest = reference.object_config, reference.poses[0]
+            else:
+                if self._bottles is None or bottle_id not in self._bottles:
+                    raise ValueError(f"unknown bottle {bottle_id!r} (bottle set: {self.config.bottles})")
+                object_config = bottle_object_config(self._bottles[bottle_id], reference.object_config)
+                if (demo_id, bottle_id) not in self._demo_bottle_rest:
+                    self._demo_bottle_rest[(demo_id, bottle_id)] = bottle_rest_pose(
+                        object_config, reference.poses[0], reference.object_config
+                    )
+                rest = self._demo_bottle_rest[(demo_id, bottle_id)]
+            scene.set_object(object_config, rest, bottle_id=bottle_id, demo_id=demo_id)
+        self.person_reference = reference
+        self._demo = (demo_id, int(index), source)
+        self._set_window(segment.start, segment.end)
 
     # --- curriculum ------------------------------------------------------------------
     def set_horizon(self, frame: int | None) -> int:
@@ -497,7 +694,9 @@ class ArcticSequenceEnv(gym.Env):
 
     # --- gymnasium -----------------------------------------------------------------------
     def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None):
-        """``options``: ``state`` (a ``get_state`` snapshot to continue from) or ``start_frame``.
+        """``options``: ``state`` (a ``get_state`` snapshot to continue from) or ``start_frame``;
+        ``bottle``; with a demo set ``demo``, ``segment`` and ``hand_source`` (with ``state``:
+        ``segment`` continues the snapshot's recording in another of its segments).
         With ``config.start_states`` the episode starts from the bank: its state for ``seed``
         if it has one (validation and test episodes), otherwise a random training state."""
         super().reset(seed=seed)
@@ -508,14 +707,22 @@ class ArcticSequenceEnv(gym.Env):
         if state is None and config.start_states is not None and options.get("start_frame") is None:
             state = self._bank_state(seed)
         if state is not None:
-            return self._reset_from_state(state)
+            return self._reset_from_state(state, options)
         conditions: dict[str, Any] = {"mass": None, "friction": None, "dx": 0.0, "dy": 0.0, "dyaw": 0.0}
         bottle = None
         if self._bottles is not None:
             bottle = options.get("bottle") or config.bottle_id or self._draw_bottle(seed)
             conditions["bottle"] = bottle
             conditions["bottle_family"] = self._bottles[bottle].family
-        self._apply_bottle(bottle)
+        if self._demos is not None:
+            demo_id, index, source = self._draw_demo(seed, options)
+            demo = self._demos[demo_id]
+            conditions.update(
+                demo=demo_id, subject=demo.subject, segment=index, segment_kind=demo.segments[index].kind, hand_source=source,
+            )
+            self._apply_demo(demo_id, index, source, bottle)
+        else:
+            self._apply_bottle(bottle)
         if config.mass_range is not None:
             conditions["mass"] = float(rng.uniform(*config.mass_range))
         if config.friction_range is not None:
@@ -558,10 +765,18 @@ class ArcticSequenceEnv(gym.Env):
         self._enter_segment()
         return self._begin_episode()
 
-    def _reset_from_state(self, state: dict[str, Any]):
+    def _reset_from_state(self, state: dict[str, Any], options: dict[str, Any] | None = None):
         """Continue from a ``get_state`` snapshot (possibly of another window's environment) as a new episode."""
         conditions = dict(state["conditions"])
-        self._apply_bottle(state.get("bottle"))
+        if self._demos is not None:
+            if state.get("demo") is None:
+                raise ValueError("this snapshot has no recording of the demo set")
+            demo_id, index, source = state["demo"]
+            index = int((options or {}).get("segment", index))
+            self._apply_demo(str(demo_id), index, str(source), state.get("bottle"))
+            conditions.update(segment=index, segment_kind=self._demos[demo_id].segments[index].kind)
+        else:
+            self._apply_bottle(state.get("bottle"))
         self.scene.set_object_physics(mass=conditions["mass"], friction=conditions["friction"])
         self.scene.set_state(state["scene"])
         self.frame = int(state["frame"])
@@ -594,6 +809,7 @@ class ArcticSequenceEnv(gym.Env):
         return {
             "scene": self.scene.get_state(),
             "bottle": self.scene.bottle_id,  # None: the configured object
+            "demo": self._demo,  # (recording, segment, hand source) with a demo set, else None
             "conditions": dict(self._episode_conditions),
             "frame": int(self.frame),
             "finger_residual": arrays(self.finger_residual),

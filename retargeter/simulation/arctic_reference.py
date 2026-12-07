@@ -105,10 +105,29 @@ class ObjectReference:
         return replace(self, poses=self.poses @ transform, object_config=config)
 
 
+def _export_subject(sequence_path: Path) -> str | None:
+    """The subject an ARCTIC export (hand_motion's builder) records in its meta, if any."""
+    import json
+
+    try:
+        with np.load(sequence_path, allow_pickle=False) as archive:
+            return json.loads(str(archive["meta"])).get("subject") if "meta" in archive.files else None
+    except (OSError, ValueError):
+        return None
+
+
 def object_pose_path(object_name: str) -> Path:
-    """``<object data folder>/<sequence>.object.npy`` (ARCTIC raw_seqs layout)."""
+    """``<object data folder>/<sequence>.object.npy`` (ARCTIC raw_seqs layout), or the same in the
+    recording's subject folder (``data/ketchup/s01/ketchup_grab_01.object.npy``, the layout of the
+    per-subject recordings in ``simulation/demos.py``)."""
     module = object_module(object_name)
-    return Path(module.config().mesh_dir) / f"{Path(module.SEQUENCE_PATH).stem}.object.npy"
+    folder = Path(module.config().mesh_dir)
+    name = f"{Path(module.SEQUENCE_PATH).stem}.object.npy"
+    candidates = [folder / name]
+    subject = _export_subject(Path(module.SEQUENCE_PATH))
+    if subject:
+        candidates.append(folder / subject / name)
+    return next((path for path in candidates if path.is_file()), candidates[0])
 
 
 def load_object_poses(path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -141,6 +160,9 @@ def build_reference(
     object_name: str = "ketchup",
     *,
     path: Path | None = None,
+    sequence_path: Path | None = None,
+    keypoint_array: str = "gt_world",
+    object_config: ArcticObjectConfig | None = None,
     hold_distance: float = 0.025,
     min_tips: int = 2,
     free_distance: float = 0.025,
@@ -151,19 +173,25 @@ def build_reference(
     min_segment: int = 3,
     fps: float = 30.0,
 ) -> ObjectReference:
-    """The recorded object motion of ``object_name``'s sequence, with hold, rest and carry labels."""
+    """The recorded object motion of ``object_name``'s sequence, with hold, rest and carry labels.
+
+    By default the object's own sequence (``object_module(object_name).SEQUENCE_PATH`` and its
+    object.npy); another recording of the same object (``simulation/demos.py``) gives its object
+    poses (``path``), its export (``sequence_path``) and which keypoints label the holds
+    (``keypoint_array``, the motion-capture ``gt_world`` by default). ``object_config`` replaces
+    the object's own (its ``initial_angle`` is still set to the recording's median articulation)."""
     from scipy.spatial import cKDTree
 
     module = object_module(object_name)
     poses, articulation = load_object_poses(path or object_pose_path(object_name))
-    with np.load(module.SEQUENCE_PATH) as archive:
-        hands = {side: archive[f"{side}_gt_world"].astype(np.float64) for side in SIDES}
+    with np.load(sequence_path or module.SEQUENCE_PATH, allow_pickle=False) as archive:
+        hands = {side: archive[f"{side}_{keypoint_array}"].astype(np.float64) for side in SIDES}
     if any(len(keypoints) != len(poses) for keypoints in hands.values()):
         raise ValueError(
             f"{object_name}: {len(poses)} object poses but {len(hands['right'])} keypoint frames; "
             "the recording and the npz are not aligned"
         )
-    config = replace(module.config(texture=False), initial_angle=float(np.median(articulation)))
+    config = replace(object_config or module.config(texture=False), initial_angle=float(np.median(articulation)))
     vertices = object_vertices(config)
     surface = cKDTree(vertices[:: max(1, len(vertices) // 8000)])
     hull = vertices[:: max(1, len(vertices) // 2000)]

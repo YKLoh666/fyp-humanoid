@@ -7,6 +7,8 @@
 #   bash scripts/run_chain.sh --upto 2 --steps 3000  # any rl.train_chain options
 #   bash scripts/run_chain.sh --n-envs 4 --workers 16  # instead of the sizing below
 #   bash scripts/run_chain.sh --config configs/bottle_chain_sac.yaml --output-dir output/bottle_chain --n-envs 5
+#   bash scripts/run_chain.sh --general              # the general one-hand carry policies (rl/train_general.py,
+#                                                    # configs/general_carry_sac.yaml) into output/general
 #
 # Follow it:   tail -f <output dir>/driver.log           (default output/chain)
 # Where it is: bash scripts/status_chain.sh <output dir>
@@ -39,11 +41,13 @@ workers=$(( cpus > 2 ? cpus - 2 : 1 ))
 if [ "$workers" -gt 24 ]; then workers=24; fi
 # --n-envs / --workers on the command line replace the sizing; the rest goes to rl.train_chain.
 out=output/chain
+driver=rl.train_chain
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --n-envs) n_envs="$2"; shift 2 ;;
-    --n-envs=*) n_envs="${1#*=}"; shift ;;
+    --general) driver=rl.train_general; out=output/general; shift ;;
+    --n-envs) n_envs="$2"; n_envs_given=yes; shift 2 ;;
+    --n-envs=*) n_envs="${1#*=}"; n_envs_given=yes; shift ;;
     --workers) workers="$2"; shift 2 ;;
     --workers=*) workers="${1#*=}"; shift ;;
     --output-dir) out="$2"; args+=("$1" "$2"); shift 2 ;;
@@ -54,10 +58,11 @@ done
 
 mkdir -p "$out"
 # One driver at a time: two would share the CPUs and slow both.
-if pgrep -f "rl\.train_chain" >/dev/null 2>&1; then
-  echo "a chain driver is already running (pgrep -af rl.train_chain); stop it first: bash scripts/stop_chain.sh"
+if pgrep -f "rl\.train_(chain|general)" >/dev/null 2>&1; then
+  echo "a training driver is already running (pgrep -af 'rl.train_'); stop it first: bash scripts/stop_chain.sh"
   exit 1
 fi
+# The general policies train 6 runs at once (2 hands x 3 seeds), each n_envs simulations + a learner.
 
 # The SAC updates are the bottleneck on CPU (about 45 ms each on a desktop CPU); a GPU makes them
 # several times faster. The simulation always runs on CPU.
@@ -70,9 +75,15 @@ export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
 # training, selection and evaluation process it started, together.
 launcher=()
 if command -v setsid >/dev/null 2>&1; then launcher=(setsid); fi
-${launcher[@]+"${launcher[@]}"} nohup python -m rl.train_chain --n-envs "$n_envs" --workers "$workers" --device "$device" \
+if [ "$driver" = rl.train_general ]; then
+  if [ -z "${n_envs_given:-}" ]; then n_envs=$(( cpus / 6 - 1 )); if [ "$n_envs" -lt 1 ]; then n_envs=1; fi; fi
+  driver_args=(--n-envs "$n_envs" --device "$device")
+else
+  driver_args=(--n-envs "$n_envs" --workers "$workers" --device "$device")
+fi
+${launcher[@]+"${launcher[@]}"} nohup python -m "$driver" "${driver_args[@]}" \
   ${args[@]+"${args[@]}"} >> "$out/driver.log" 2>&1 < /dev/null &
 echo $! > "$out/driver.pid"
-echo "started (pid $!; $cpus CPUs; $n_envs envs per run, learner on $device, $workers workers for banks and evaluation)"
+echo "started $driver (pid $!; $cpus CPUs; $n_envs envs per run, learner on $device)"
 echo "log: tail -f $out/driver.log"
 echo "status: bash scripts/status_chain.sh $out"

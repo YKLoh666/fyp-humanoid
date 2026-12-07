@@ -98,10 +98,20 @@ def run_summary(run: Path) -> str:
     if families:
         text += "\n             by family: " + ", ".join(
             f"{family} {sum(wins) / len(wins):.0%} ({len(wins)})" for family, wins in sorted(families.items()))
+    # General policies (a demo set): success per person, hand source and segment kind.
+    for label, key in (("person", "condition_subject"), ("hands", "condition_hand_source"), ("kind", "condition_segment_kind")):
+        groups = {}
+        for row in last:
+            if row.get(key):
+                groups.setdefault(row[key], []).append(row.get("success") == "True")
+        if groups:
+            text += f"\n             by {label}: " + ", ".join(
+                f"{name} {sum(wins) / len(wins):.0%} ({len(wins)})" for name, wins in sorted(groups.items()))
     return text
 
 
 skills = sorted(chain.glob("skill_*"), key=lambda p: int(p.name.split("_")[1]))
+skills += [chain / side for side in ("right", "left") if (chain / side).is_dir()]  # general policies
 for skill in skills:
     line = skill.name
     bank = skill / "bank.json"
@@ -117,7 +127,7 @@ for skill in skills:
     for run in sorted(skill.glob("seed_*")):
         print("    " + run_summary(run))
 if not skills:
-    print("(no skill started yet)")
+    print("(no skill or side started yet)")
 
 singles = sorted(Path("output/rl").glob("*_slip_seed_*"))
 if singles:
@@ -128,7 +138,8 @@ if singles:
 summary = chain / "evaluation" / "summary.json"
 if summary.is_file():
     result = json.loads(summary.read_text(encoding="utf-8"))
-    print("test evaluation:", {name: f"{c['success_rate']:.0%} full success" for name, c in result["controllers"].items()})
+    print("test evaluation:", {name: f"{c['all']['success_rate'] if 'all' in c else c['success_rate']:.0%} success"
+                               for name, c in result["controllers"].items()})
 PYTHON
 
 echo "== machine =="

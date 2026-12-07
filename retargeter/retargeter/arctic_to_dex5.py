@@ -81,7 +81,11 @@ from retargeter.h2_wrist import decompose_hand_poses, summarize_decomposition
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FPS = 30.0
-KEYPOINT_ARRAY = "{side}_gt_world"
+KEYPOINT_ARRAY = "{side}_{keypoints}"
+# Which keypoints of the export to retarget: the motion-capture ground truth by default; e.g.
+# "pred_world" for the raw WiLoR estimate in the same export, or "est_world" for a video
+# estimate written by simulation/demos.py (from_video).
+DEFAULT_KEYPOINTS = "gt_world"
 # Keypoint groups (OpenPose order).
 WRIST = (0,)
 THUMB_BASE = (1,)
@@ -160,12 +164,13 @@ class HandResult:
         return np.linalg.norm(self.robot_keypoints - self.human_keypoints, axis=2)
 
 
-def load_sequence(path: Path) -> dict[str, np.ndarray]:
-    """Both hands' world keypoints from an ARCTIC export, checked."""
+def load_sequence(path: Path, keypoints: str = DEFAULT_KEYPOINTS) -> dict[str, np.ndarray]:
+    """Both hands' world keypoints (``<side>_<keypoints>``) from an ARCTIC export, checked."""
+    names = {side: KEYPOINT_ARRAY.format(side=side, keypoints=keypoints) for side in SIDES}
     with np.load(path) as archive:
         hands = {}
         for side in SIDES:
-            key = KEYPOINT_ARRAY.format(side=side)
+            key = names[side]
             if key not in archive.files:
                 raise ValueError(f"{path} has no {key}; expected an ARCTIC export like data/ketchup_grab_01.npz")
             keypoints = np.asarray(archive[key], dtype=np.float64)
@@ -581,6 +586,11 @@ def main() -> int:
         help="precision: fingertips first (default); power: palm placement and posture first.",
     )
     parser.add_argument("--iterations", type=int, default=None, help="Optimiser steps (default 1500).")
+    parser.add_argument(
+        "--keypoints",
+        default=DEFAULT_KEYPOINTS,
+        help="Which keypoints of the export: <side>_<this> (default gt_world; e.g. pred_world for raw WiLoR).",
+    )
     parser.add_argument("--play-only", action="store_true", help="Do not retarget; show the results saved in --output-dir.")
     parser.add_argument("--viewer", action="store_true", help="Play both hands with the person's keypoints on top.")
     parser.add_argument("--snapshot", type=Path, default=None, help="Write one frame of the overlay to this PNG.")
@@ -588,9 +598,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.iterations is not None and args.iterations <= 0:
         parser.error("--iterations must be positive")
-    suffix = "" if args.profile == "precision" else f"_{args.profile}"
+    suffix = ("" if args.profile == "precision" else f"_{args.profile}") + (
+        "" if args.keypoints == DEFAULT_KEYPOINTS else f"_{args.keypoints}"
+    )
     output_dir = args.output_dir or PROJECT_ROOT / "output" / "keypoints" / f"{args.sequence.stem}{suffix}"
-    sequence = load_sequence(args.sequence)
+    sequence = load_sequence(args.sequence, args.keypoints)
     sides = SIDES if args.side == "both" else (args.side,)
 
     if args.play_only:

@@ -1,0 +1,127 @@
+# General one-hand carry policies: one policy per hand, trained on many people's ARCTIC ketchup recordings
+# (simulation/demos.py), so a new recording's retargeted motion needs no training of its own.
+#
+#   python -m simulation.demos build --estimate pred         # the demo set: output/demos/demos.json
+#   python -m rl.train_general --output-dir output/general   # right and left, 3 seeds each
+#   python -m rl.evaluate_general --output-dir output/general  # test people (s05, s10)
+#
+# Every episode is one segment of one recording (one hand picks the bottle up and carries it, or picks it
+# up before the other hand joins), with one of the 88 training bottles and the hands from the exact
+# (motion-capture) or the estimated (video) keypoints, all drawn from the episode's seed:
+# - recordings by subject: train s01 s02 s04 s06 s08, validation s07, test s05 s10 (hand_motion's split);
+#   seeds 60-79 draw validation recordings (checkpoint choice), 80-99 test ones;
+# - hand_sources: half the episodes play the estimated hands, as a new video only has those;
+#   segments where the estimate loses the active hand for more than 5 frames play the exact hands;
+# - start noise 2 cm / 20 degrees (v2: 0.5 cm / 10): in a chain, a segment starts where the previous
+#   put-down left the bottle.
+# Environment, rewards and SAC as bottle chain v2 (configs/bottle_chain_v2_sac.yaml); each side
+# warm-starts from v2's chosen policy of its hand (same observation, a window of s01 only).
+experiment: general_carry
+
+environment:
+  object_name: ketchup
+  residual_scale: 0.5
+  hand_offset_scale: 0.06
+  grip_scale: 1.8
+  grip_deadzone: 0.3
+  residual_smoothing: 0.5
+  finger_torque_limit: 0.93
+  follow_position: 0.07
+  lost_position: 0.12
+  lost_rotation_deg: 90.0
+  left_behind_rise: 0.04
+  left_behind_frames: 10
+  upright_tilt_deg: 15.0
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  firmness: exp
+  grip: 0.0
+  observe_slip: true
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.02
+  yaw_noise_deg: 20.0
+  playback_max_speed: 0.5
+  playback_max_turn_deg: 120.0
+  playback_min_rate: 0.3
+  anchor_hands: true
+  follow_mode: displacement
+  forward_each_frame: true
+  bottles: assets/bottles/bottles.json
+  bottle_split: train
+  bottle_split_seeds: {validation: [60, 79], test: [80, 99]}
+  observe_shape: true
+  demos: output/demos/demos.json
+  demo_split: train
+  demo_split_seeds: {validation: [60, 79], test: [80, 99]}
+  segment_kinds: [carry, pickup]
+  hand_sources: {exact: 0.5, estimated: 0.5}
+  rewards:
+    follow: 1.0
+    held: 2.0
+    tracking: 2.0
+    in_hand: 2.0
+    put_down: 2.0
+    position_error: 0.0
+    rotation_error: 0.0
+    milestone: 5.0
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+# One policy per hand. init_from: a v2 skill folder (its done.json names the chosen run) or a run folder.
+policies:
+  right: {init_from: output/bottle_chain_v2/skill_1_first_carry}
+  left: {init_from: output/bottle_chain_v2/skill_2_left_pickup}
+
+general:
+  seeds_per_side: 3
+  # Episodes of the final test (rl/evaluate_general.py): every test segment x hand source x these seeds.
+  test_seeds: {start: 80, end: 99}
+  # The v2 specialists, replayed zero-shot on the same episodes.
+  specialists:
+    right: output/bottle_chain_v2/skill_1_first_carry
+    left: output/bottle_chain_v2/skill_2_left_pickup
+
+seeds:
+  train:
+    start: 0
+    end: 59
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 300000
+  batch_size: 256
+  gamma: 0.99
+  tau: 0.005
+  learning_starts: 2000
+  # The first steps act with the loaded policy; the actor waits 20k steps while the critics learn the
+  # new recordings' values, then learns at half the rate (v2 fine-tuned rewards only, at 0.2).
+  warmup_actions: policy
+  actor_learning_starts: 20000
+  actor_learning_rate_scale: 0.5
+  entropy_learning_rate_scale: 0.0
+  train_freq: 1
+  # 6 runs (2 sides x 3 seeds) x (4 environments + the learner) = 30 processes.
+  n_envs: 4
+  gradient_steps: 4
+  torch_threads: 1
+  ent_coef: auto_0.01
+  target_entropy: auto
+  total_timesteps: 1000000
+  checkpoint_frequency: 50000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

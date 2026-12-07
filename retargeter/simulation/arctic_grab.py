@@ -48,6 +48,7 @@ import argparse
 import json
 import tempfile
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -77,6 +78,16 @@ LIFT_THRESHOLD = 0.02
 # Flexion joints in q_ref order (thumb 13/14, then MCP and PIP of each finger).
 FLEXION_COMMAND_INDICES = (2, 3, 5, 6, 8, 9, 11, 12, 14, 15)
 FINGERTIP_KEYPOINTS = (4, 8, 12, 16, 20)
+# Retargeted recordings loaded in this process (ArcticGrabScene.set_sequence): expanding every frame's
+# finger command to all joints is the slow part of loading one, and a demo set switches recordings
+# every episode.
+SEQUENCE_CACHE_SIZE = 32
+_SEQUENCE_CACHE: OrderedDict[tuple, dict[str, object]] = OrderedDict()
+# What loading a recording sets (shared through the cache: never changed in place).
+SEQUENCE_ATTRIBUTES = (
+    "full_targets", "closed_targets", "wrist_targets", "stub_positions", "stub_quaternions",
+    "human_tips", "human_keypoints", "q_ref", "hand_poses", "frame_count",
+)
 
 
 @dataclass
@@ -173,15 +184,27 @@ class ArcticGrabScene:
         self._configured_object = (config.object_config, np.array(config.rest_pose, dtype=np.float64))
         self.bottle_id: str | None = None
         self.object_version = 0
+        # Which recording drives the hands (set_sequence) and which recording's rest pose the object
+        # stands at (set_object): None = the configured ones; the version counts switches.
+        self.sequence_key: object = None
+        self.sequence_version = 0
+        self.object_demo: str | None = None
 
     def set_object(
-        self, object_config: ArcticObjectConfig | None, rest_pose: np.ndarray | None = None, *, bottle_id: str | None = None
+        self,
+        object_config: ArcticObjectConfig | None,
+        rest_pose: np.ndarray | None = None,
+        *,
+        bottle_id: str | None = None,
+        demo_id: str | None = None,
     ) -> None:
         """Hold another object (``simulation/bottles.py``), standing at ``rest_pose`` with the block under
         it; None = the configured object again. Rebuilds the model and data (about 0.15 s; the hands'
-        trajectories are kept). Call ``reset`` (or ``set_state``) afterwards."""
+        trajectories are kept). ``demo_id`` records whose recording's rest pose it is (a demo set,
+        ``simulation/demos.py``). Call ``reset`` (or ``set_state``) afterwards."""
         if object_config is None:
             object_config, rest_pose = self._configured_object
+            demo_id = None
         if rest_pose is None:
             raise ValueError("set_object needs the object's rest pose")
         self.config = replace(self.config, object_config=object_config, rest_pose=np.array(rest_pose, dtype=np.float64))
@@ -190,10 +213,39 @@ class ArcticGrabScene:
         self.data = mujoco.MjData(self.model)
         self._index_model()
         self.bottle_id = bottle_id
+        self.object_demo = demo_id
         self.object_version += 1
+
+    def set_sequence(self, retarget_dir: Path, sequence_path: Path, keypoint_array: str = "gt_world", *, key: object = None) -> None:
+        """Drive the hands by another retargeted recording (``simulation/demos.py``): its retargeting
+        folder, its export (the person's keypoints, ``<side>_<keypoint_array>``) and a ``key`` naming it.
+        The model is kept (put the object at that recording's rest pose with ``set_object``); loaded
+        recordings are cached in the process. Call ``reset`` (or ``set_state``) afterwards."""
+        self.config = replace(self.config, sequence_path=Path(sequence_path), keypoint_array=str(keypoint_array))
+        self._load_sequences(Path(retarget_dir))
+        self.sequence_key = key
+        self.sequence_version += 1
 
     # --- trajectories -------------------------------------------------------
     def _load_sequences(self, directory: Path) -> None:
+        config = self.config
+        key = (
+            str(Path(directory).resolve()), str(Path(config.sequence_path).resolve()), config.keypoint_array,
+            float(config.grip), float(config.squeeze), self.sides,
+        )
+        cached = _SEQUENCE_CACHE.get(key)
+        if cached is None:
+            self._compute_sequences(directory)
+            cached = {name: getattr(self, name) for name in SEQUENCE_ATTRIBUTES}
+            _SEQUENCE_CACHE[key] = cached
+            while len(_SEQUENCE_CACHE) > SEQUENCE_CACHE_SIZE:
+                _SEQUENCE_CACHE.popitem(last=False)
+        else:
+            _SEQUENCE_CACHE.move_to_end(key)
+            for name, value in cached.items():
+                setattr(self, name, value)
+
+    def _compute_sequences(self, directory: Path) -> None:
         self.full_targets: dict[str, np.ndarray] = {}
         self.closed_targets: dict[str, np.ndarray] = {}
         self.wrist_targets: dict[str, np.ndarray] = {}

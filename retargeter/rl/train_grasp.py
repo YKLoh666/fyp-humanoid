@@ -58,7 +58,7 @@ TASKS: dict[str, tuple[type, type, type, Callable]] = {
     "grasp": (ArcticGraspEnv, ArcticGraspConfig, GraspRewardWeights, lambda config: config),
     "sequence": (ArcticSequenceEnv, ArcticSequenceConfig, SequenceRewardWeights, sequence_evaluation_config),
 }
-RANGE_KEYS = ("mass_range", "friction_range", "active_sides")  # YAML lists -> tuples
+RANGE_KEYS = ("mass_range", "friction_range", "active_sides", "segment_kinds")  # YAML lists -> tuples
 
 
 def config_from_mapping(task: str, mapping: Mapping[str, Any] | None):
@@ -353,6 +353,11 @@ def main() -> int:
 WARM_START_FREE_KEYS = (
     "rewards", "firmness", "start_states", "horizon_frame", "random_start_probability", "ghost",
     "bottle_split", "bottle_split_seeds", "bottle_id",
+    # Which episodes a run trains on, not what its policy sees or does: a skill-chain policy (one window
+    # of one recording) warm-starts the general one-hand policies on a demo set (configs/general_carry_sac.yaml),
+    # and those warm-start a fine-tune on one new recording (rl/finetune_demo.py).
+    "start_frame", "end_frame", "position_noise", "yaw_noise_deg",
+    "demos", "demo_split", "demo_split_seeds", "demo_id", "segment", "segment_kinds", "hand_sources", "hand_source",
 )
 
 
@@ -384,7 +389,7 @@ def warm_start(model: SAC, model_path: Path) -> None:
     """Copy a saved model's actor, critics and entropy coefficient into ``model`` (fresh optimisers)."""
     import torch
 
-    source = SAC.load(str(model_path), device="cpu")
+    source = SAC.load(str(model_path), device="cpu", buffer_size=1)  # its networks only, not its replay buffer
     if source.observation_space.shape != model.observation_space.shape or source.action_space.shape != model.action_space.shape:
         raise ValueError(f"{model_path}: observation/action sizes {source.observation_space.shape}/{source.action_space.shape}, "
                          f"this run {model.observation_space.shape}/{model.action_space.shape}")
@@ -509,7 +514,8 @@ def load_trained(experiment_dir: Path, environment, checkpoint: str = "final") -
     )
     normalizer.training = False
     normalizer.norm_reward = False
-    model = SAC.load(str(experiment_dir / "model" / f"sac_{checkpoint}.zip"), device="cpu")
+    # Only the policy is used: a 1-transition replay buffer, not the 300k one (about 0.5 GB per process).
+    model = SAC.load(str(experiment_dir / "model" / f"sac_{checkpoint}.zip"), device="cpu", buffer_size=1)
     return model, normalizer
 
 

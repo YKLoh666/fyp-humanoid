@@ -38,6 +38,9 @@ DEFAULT_OUTPUT = PROJECT_ROOT / "output" / "chain"
 EPISODE_KEYS = (
     "start_states", "horizon_frame", "random_start_probability", "ghost",
     "bottles", "bottle_split", "bottle_split_seeds", "bottle_id",
+    # A demo set (simulation/demos.py): which recording and segment an episode plays.
+    "start_frame", "end_frame", "position_noise", "yaw_noise_deg",
+    "demos", "demo_split", "demo_split_seeds", "demo_id", "segment", "segment_kinds", "hand_sources", "hand_source",
 )
 
 
