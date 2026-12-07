@@ -129,12 +129,81 @@ def train_pipeline(training, validation, motion, config, destination, parameters
     print(f"Frozen pipeline at {path}", flush=True)
 
 
-def verify_policy(path):
+def _policy_artifact_path(filename, policy_path):
+    """Resolve old absolute manifest paths after a project/bundle is relocated."""
+    original = Path(filename)
+    if original.is_file():
+        return original
+
+    normalized = str(filename).replace("\\", "/")
+    candidates = []
+    if not original.is_absolute():
+        candidates.append(policy_path.parent / original)
+
+    if "/models/" in normalized:
+        candidates.append(policy_path.parent / normalized.split("/models/", 1)[1])
+    if "/tuning/" in normalized:
+        candidates.append(
+            policy_path.parent.parent / "tuning" / normalized.split("/tuning/", 1)[1]
+        )
+    if "/src/hand_motion/" in normalized:
+        package_root = Path(__file__).resolve().parents[2]
+        candidates.append(package_root / normalized.split("/src/hand_motion/", 1)[1])
+    if "/work/" in normalized:
+        work_root = Config().work_dir
+        candidates.append(work_root / normalized.split("/work/", 1)[1])
+    if "/scripts/" in normalized:
+        repo_root = Path(__file__).resolve().parents[4]
+        candidates.append(repo_root / "scripts" / normalized.split("/scripts/", 1)[1])
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0] if candidates else original
+
+
+def verify_policy(path, *, runtime_only=False, parameters_path=None):
+    """Verify a policy's full provenance or only files needed for inference.
+
+    Runtime checks include the frozen weights and matching tuning parameters. They
+    intentionally do not require the original training split or source checkout.
+    Old manifests store absolute paths; these are rebased against the moved bundle.
+    """
     path = Path(path)
     policy = json.loads(path.read_text())
-    for filename, expected in policy["sha256"].items():
-        if digest(filename) != expected:
+    files = policy["sha256"]
+    if runtime_only:
+        files = policy.get("runtime_sha256")
+        if files is None:
+            # Compatibility with existing policies, which have no dedicated runtime list.
+            files = {
+                filename: expected
+                for filename, expected in policy["sha256"].items()
+                if filename.replace("\\", "/").endswith((
+                    "/tuning/parameters.json",
+                    "/orientation/best.pt",
+                    "/wrist/best.pt",
+                ))
+            }
+        if not files:
+            raise ValueError(f"{path}: policy has no verifiable runtime weights/parameters")
+
+    for filename, expected in files.items():
+        resolved = _policy_artifact_path(filename, path)
+        if not resolved.is_file():
+            raise FileNotFoundError(
+                f"Policy artifact is missing: {filename} (looked for {resolved})"
+            )
+        if digest(resolved) != expected:
             raise ValueError(f"frozen artifact changed: {filename}")
+    if parameters_path is not None:
+        expected_parameters = {
+            expected
+            for filename, expected in files.items()
+            if Path(filename).name == "parameters.json"
+        }
+        if not expected_parameters or digest(parameters_path) not in expected_parameters:
+            raise ValueError("Selected parameters do not match the frozen refinement model")
     return policy
 
 

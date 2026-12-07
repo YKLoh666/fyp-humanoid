@@ -12,7 +12,6 @@ import numpy as np
 
 from hand_motion._core.config import Config, MotionConfig
 from hand_motion._core.data import load_recording
-from hand_motion._core.demo.video import process_video
 from hand_motion._core.refinement.export import export as export_recording
 from hand_motion._core.refinement.pipeline import verify_policy
 
@@ -59,6 +58,8 @@ class HandMotionEstimator:
         may be supplied instead. An optional camera tracker adds unverified world-frame
         fields; otherwise outputs remain camera-relative.
         """
+        from hand_motion._core.demo.video import process_video
+
         settings = self.settings
         camera = settings.camera
         if intrinsics is not None and camera.intrinsics is not None:
@@ -183,9 +184,9 @@ class HandMotionEstimator:
                 raise FileNotFoundError(
                     "Learned refinement requires the selected policy and tuning parameter files"
                 )
-            policy = verify_policy(policy_path)
-            if str(parameters_path.resolve()) not in policy["sha256"]:
-                raise ValueError("Selected parameters do not belong to the frozen refinement model")
+            verify_policy(
+                policy_path, runtime_only=True, parameters_path=parameters_path
+            )
             checkpoint = policy_path
         elif method == "calibrated":
             checkpoint = parameters_path.parent / "calibration.json"

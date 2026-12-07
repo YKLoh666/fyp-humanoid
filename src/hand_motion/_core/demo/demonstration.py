@@ -62,9 +62,7 @@ def export_methods(
     if learned.intersection(methods):
         if policy is None or parameters is None:
             raise ValueError("Learned refinement requires a model policy and tuning parameters")
-        frozen = verify_policy(policy)
-        if str(parameters.resolve()) not in frozen["sha256"]:
-            raise ValueError("Selected parameters do not belong to the frozen model")
+        verify_policy(policy, runtime_only=True, parameters_path=parameters)
     selected = json.loads(parameters.read_text()) if parameters and parameters.is_file() else {}
     if "calibrated" in methods and parameters is None:
         raise ValueError("Calibrated refinement requires the parameter bundle containing calibration.json")
