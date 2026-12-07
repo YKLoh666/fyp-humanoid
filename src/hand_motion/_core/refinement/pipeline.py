@@ -28,7 +28,7 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def selection_score(result, reference, objective):
+def selection_score(result, reference, objective, wrist_speed_tolerance=0.05):
     guards = {
         "mpjpe20": reference["mpjpe20"] * 1.10,
         "bone_error": reference["bone_error"] + 0.5,
@@ -45,7 +45,7 @@ def selection_score(result, reference, objective):
                 0.0,
                 abs(result["wrist_speed_ratio"] - 1)
                 - abs(reference["wrist_speed_ratio"] - 1)
-                - 0.05,
+                - wrist_speed_tolerance,
             )
         )
     score = sum(w * result[k] / max(reference[k], 1e-6) for k, w in weights.items())

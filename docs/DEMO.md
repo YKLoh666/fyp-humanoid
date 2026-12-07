@@ -135,3 +135,10 @@ To process a clip without Streamlit, use the same adapter directly.
 ```
 
 All generated demonstration data is isolated under `work/demo/`. Stop the app before deleting that folder if you no longer need its outputs. Existing paper results remain in `work/study/` and `work/cross_subject/`.
+
+
+## Camera tracker (optional)
+
+For footage mode, upload the phone camera-tracker JSON exported for the same clip. The JSON must include one constant set of pinhole intrinsics and camera poses. The tracker supplies the video intrinsics and enables additive world-frame arrays after refinement. A tracker cannot be combined with an uploaded or saved checkerboard camera profile. The advanced sync offset shifts tracker timestamps relative to video time; both clocks are otherwise assumed to start at zero.
+
+The phone's pose convention is inferred from its map points and may vary across phone or app versions. Intrinsics are treated as distortion-free and constant. Cropping or video stabilisation can break alignment. World output inherits tracker drift and scale error and is unverified; it has an arbitrary origin and heading, with +Y up. Tracking loss produces NaN values without extrapolation. Camera-frame outputs and their metrics remain available.

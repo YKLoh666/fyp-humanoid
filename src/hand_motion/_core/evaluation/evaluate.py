@@ -71,8 +71,20 @@ def evaluate(recordings, configs, methods=METHODS, checkpoints=None):
                     ):
                         continue
                     mask = mask & gt_valid & valid
+                    gt_root = None
+                    if recording.gt_root_rotations is not None and recording.rotations is not None:
+                        gt_root = recording.rotations @ recording.gt_root_rotations[:, side]
+                        if side == 0:
+                            mirror = np.diag([-1.0, 1.0, 1.0])
+                            gt_root = mirror @ gt_root @ mirror
+                    predicted_root = (
+                        output["rotations"][:, 0]
+                        if output.get("rotations") is not None
+                        else None
+                    )
                     row = motion_metrics(
-                        output["joints"], recording.gt[:, side], mask, recording.rotations
+                        output["joints"], recording.gt[:, side], mask, recording.rotations,
+                        predicted_root, gt_root,
                     )
                     rows.append(
                         dict(

@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from calibration_ui import render_calibration
 from views import metric_plot, pose_sequence_html, pose_sequence_plot, trajectory_plot
 
-from hand_motion._core.demo.state import DESCRIPTIONS, footage_signature, projection_key
+from hand_motion._core.demo.camera_track import convention_check, load_camera_track
 from hand_motion._core.demo.demonstration import (
     LABELS,
     METHODS,
@@ -27,6 +27,7 @@ from hand_motion._core.demo.demonstration import (
     render_video,
     rgb_color,
 )
+from hand_motion._core.demo.state import DESCRIPTIONS, footage_signature, projection_key
 from hand_motion._core.demo.video import process_video
 
 ERRORS = (ValueError, TypeError, RuntimeError, OSError, KeyError, subprocess.SubprocessError, cv2.error)
@@ -69,15 +70,37 @@ def footage_input():
         upload = st.file_uploader("Choose a video", type=["mp4", "mov", "mkv", "avi"])
         seconds = st.slider("Process the first (seconds)", 2, 60, 10)
         with st.expander("Camera settings"):
-            calibration = st.file_uploader("Camera profile JSON (optional)", type=["json"])
+            tracker_file = st.file_uploader("Camera tracker JSON (optional)", type=["json"])
+            tracker = None
+            if tracker_file:
+                try:
+                    tracker = load_camera_track(tracker_file.getvalue())
+                    st.json(tracker.summary)
+                    check = convention_check(tracker_file.getvalue())
+                    if check.get("warning"):
+                        st.warning(check["warning"])
+                    if tracker.placeholder_dropped:
+                        st.caption("A likely placeholder first sample was dropped.")
+                    if max(tracker.summary["translation_range_m"]) < .02 and tracker.summary["rotation_range_deg"] < 2:
+                        st.caption("The camera barely moved; world-frame results will look much like camera-frame results.")
+                    st.caption(f"Intrinsics · fx={tracker.K[0,0]:.1f}, fy={tracker.K[1,1]:.1f} · image {tracker.size[0]}×{tracker.size[1]}")
+                except (ValueError, TypeError, OSError) as error:
+                    st.error(f"Camera tracker rejected. {error}")
+            calibration = st.file_uploader("Camera profile JSON (optional)", type=["json"], disabled=tracker_file is not None)
             saved = st.session_state.get("active_camera_profile")
             use_saved = st.checkbox("Use calibrated camera profile", value=True,
-                                    disabled=saved is None or calibration is not None)
+                                    disabled=saved is None or calibration is not None or tracker_file is not None)
             if saved:
                 st.caption(f"Selected profile · {saved['name']}")
             fov = st.slider("Assumed horizontal field of view (degrees)", 20, 120, 60,
                             disabled=calibration is not None or (saved is not None and use_saved))
+            active_source = ("phone tracker" if tracker_file else "uploaded checkerboard profile" if calibration
+                             else "saved checkerboard profile" if saved is not None and use_saved
+                             else f"assumed {fov}° horizontal FOV")
+            st.caption(f"Active intrinsics source · {active_source}")
             confidence = st.slider("Minimum hand confidence", .15, .9, .5, step=.05)
+            with st.expander("Advanced tracker settings"):
+                sync_offset = st.number_input("Sync offset (s)", min_value=-1., max_value=1., value=0., step=.01)
             st.caption("Create a camera profile under Calibrate camera for measured intrinsics. "
                        "Without one, the 2D overlay is anchored to detected hand boxes and 3D "
                        "depth/placement remains approximate. Higher confidence rejects uncertain hands.")
@@ -89,18 +112,21 @@ def footage_input():
                                or "video_run" not in st.session_state)
         process = st.button("Process recording", type="primary", disabled=upload is None)
     camera_settings = (calibration.getvalue().decode('utf-8', errors='replace') if calibration
-                       else saved if use_saved else None)
-    signature = (footage_signature(upload.getvalue(), seconds, camera_settings, fov, confidence)
+                       else saved if use_saved and not tracker_file else None)
+    track_bytes = tracker_file.getvalue() if tracker_file else None
+    signature = (footage_signature(upload.getvalue(), seconds, camera_settings, fov, confidence,
+                                   track_bytes, sync_offset if tracker_file else 0.)
                  if upload else None)
     if process:
         bar = st.progress(0., "Preparing recording")
         try:
-            profile = json.loads(calibration.getvalue()) if calibration else saved if use_saved else None
+            profile = json.loads(calibration.getvalue()) if calibration else saved if use_saved and not tracker else None
             with tempfile.TemporaryDirectory(prefix="hand-demo-") as temporary:
                 source = Path(temporary) / ("upload" + Path(upload.name).suffix.lower())
                 source.write_bytes(upload.getvalue())
                 result = process_video(
                     source, seconds=seconds, horizontal_fov=fov, camera_profile=profile,
+                    camera_track=tracker, sync_offset_s=sync_offset if tracker else 0.,
                     hand_confidence=confidence,
                     progress=lambda f, text: bar.progress(f, text),
                 )
@@ -221,6 +247,7 @@ def show_study(selected):
 
 def show_result(run):
     metadata, tracks, reference = load_run(run)
+    world_available = bool(metadata.get("camera_pose_available") and "joints_world" in next(iter(tracks.values())))
     st.subheader(metadata.get("source_name", "Recording"))
     st.caption(f"{metadata.get('model_label', 'Deployment model')} · "
                f"{metadata['frames'] / 30:.1f} seconds · camera coordinates")
@@ -250,12 +277,29 @@ def show_result(run):
         hand = st.radio("Hands", ["Both", "Left", "Right"], horizontal=True)
         show_gt = st.checkbox("Show ground truth", value=reference is not None, disabled=reference is None,
                               key=f"gt_{run.name}_{reference is not None}")
+        coordinate_frame = st.radio("Frame", ["Camera", "World"], horizontal=True,
+                                    disabled=not world_available, key=f"frame_mode_{run.name}")
     if not selected:
         st.info("Select at least one comparison method.")
         return
     sides = (0, 1) if hand == "Both" else (0,) if hand == "Left" else (1,)
     visible = {m: tracks[m] for m in selected}
     visible_gt = reference if show_gt else None
+    if world_available and coordinate_frame == "World":
+        visible = {m: {**tracks[m], "joints_camera": tracks[m]["joints_world"]} for m in selected}
+        if visible_gt is not None:
+            pose = next(iter(tracks.values()))["camera_to_world"]
+            reference_joints = visible_gt["joints_camera"]
+            world_reference = np.full_like(reference_joints, np.nan, dtype=float)
+            pose_valid = np.isfinite(pose).all((1, 2))
+            for side in range(2):
+                world_reference[pose_valid, side] = (
+                    np.einsum("nij,nkj->nki", pose[pose_valid, :3, :3],
+                              reference_joints[pose_valid, side])
+                    + pose[pose_valid, None, :3, 3]
+                )
+            visible_gt = {**visible_gt, "joints_camera": world_reference}
+        st.caption("World frame uses the phone's own tracking. Its accuracy is not verified.")
     inspect, trajectory, metrics, study, downloads = st.tabs(
         ["Video & 3D", "Trajectories", "Clip metrics", "Study results", "Export"])
     with inspect:
@@ -322,6 +366,7 @@ def show_result(run):
                     "Move the inspection slider or choose a different hand.")
         figure, sequence_frames, sequence_times, sequence_initial = pose_sequence_plot(
             visible, sides, relative, visible_gt, first_usable,
+            world=world_available and coordinate_frame == "World",
         )
         components.html(
             pose_sequence_html(figure, sequence_frames, sequence_times, sequence_initial),
@@ -333,7 +378,7 @@ def show_result(run):
                    "and projected-video playback are independent.")
     with trajectory:
         side = st.selectbox("Trajectory hand", list(sides), format_func={0: "Left", 1: "Right"}.get)
-        st.plotly_chart(trajectory_plot(visible, side, visible_gt), width="stretch")
+        st.plotly_chart(trajectory_plot(visible, side, visible_gt, world=world_available and coordinate_frame == "World"), width="stretch")
         st.caption("Gaps indicate unsupported frames. A smoother curve alone does not establish improved accuracy.")
     with metrics:
         show_metrics(tracks, reference, selected, sides, metadata.get("mode") == "dataset")

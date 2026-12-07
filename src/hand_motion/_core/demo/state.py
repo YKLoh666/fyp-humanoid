@@ -19,11 +19,15 @@ DESCRIPTIONS = {
 }
 
 
-def footage_signature(payload, seconds, camera_settings, horizontal_fov=60., hand_confidence=.5):
+def footage_signature(payload, seconds, camera_settings, horizontal_fov=60., hand_confidence=.5,
+                      camera_track=None, sync_offset_s=0.):
     """Identify the video and active inference settings, excluding evaluation references."""
     settings = json.dumps({"seconds": seconds, "camera": camera_settings,
                            "fov": horizontal_fov if camera_settings is None else None,
-                           "hand_confidence": hand_confidence}, sort_keys=True)
+                           "hand_confidence": hand_confidence,
+                           "camera_track_sha256": hashlib.sha256(camera_track).hexdigest()
+                           if camera_track is not None else None,
+                           "sync_offset_s": sync_offset_s}, sort_keys=True)
     digest = hashlib.sha256(payload)
     digest.update(settings.encode())
     return digest.hexdigest()

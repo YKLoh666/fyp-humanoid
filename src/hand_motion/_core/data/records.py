@@ -37,6 +37,7 @@ class Recording:
     pose: np.ndarray | None = None
     betas: np.ndarray | None = None
     crop_rotations: np.ndarray | None = None
+    gt_root_rotations: np.ndarray | None = None
 
     @property
     def key(self):
@@ -169,6 +170,11 @@ def load_recording(path, cfg=None):
         pose=np.stack(parameters, 1),
         betas=np.stack(shape, 1),
         crop_rotations=np.stack(crop, 1),
+        gt_root_rotations=(
+            np.stack([d[f"{side}_gt_wrist_R_world"] for side in SIDES], 1)
+            if all(f"{side}_gt_wrist_R_world" in d for side in SIDES)
+            else None
+        ),
         **(
             {
                 name: np.stack([d[f"{side}_{key}"] for side in SIDES], 1).astype(bool)

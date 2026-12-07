@@ -12,14 +12,17 @@ from .config import (
 )
 from .estimator import HandDetector, HandMotionEstimator
 from .sequence import JointSequence
+from hand_motion._core.demo.camera_track import CameraTrack, load_camera_track
 
 __all__ = [
     "CameraSettings",
+    "CameraTrack",
     "DetectionSettings",
     "EstimatorSettings",
     "HandDetector",
     "HandMotionEstimator",
     "JointSequence",
+    "load_camera_track",
     "ModelBundle",
     "MotionConfig",
     "RefinementSettings",

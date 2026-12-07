@@ -136,12 +136,13 @@ class NeuralConfig:
     ray_limit: float = 0.02
     log_depth_limit: float = 0.05
     correction_weight: float = 0.02 / 17
+    wrist_speed_tolerance: float = 0.05
 
     def __post_init__(self):
         if self.objective not in ("orientation", "wrist"):
             raise ValueError("objective must be orientation or wrist")
-        if self.correction_weight < 0:
-            raise ValueError("correction weight must be nonnegative")
+        if self.correction_weight < 0 or self.wrist_speed_tolerance < 0:
+            raise ValueError("correction weight and wrist speed tolerance must be nonnegative")
         if (
             min(self.hidden, self.supervised, self.stride, self.batch, self.epochs, self.patience)
             < 1

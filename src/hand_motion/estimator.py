@@ -1,10 +1,11 @@
 """High-level RGB-video to hand-joint sequence interface."""
 
-from contextlib import nullcontext
 import json
-from pathlib import Path
 import tempfile
-from typing import Protocol, Sequence
+from collections.abc import Sequence
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 
@@ -42,14 +43,16 @@ class HandMotionEstimator:
         *,
         intrinsics=None,
         camera_profile: dict | None = None,
+        camera_track=None,
+        sync_offset_s: float | None = None,
         output_dir: str | Path | None = None,
         progress=None,
     ) -> JointSequence:
         """Process a video and return one selected method's two-hand joint sequence.
 
         ``intrinsics`` is a 3 x 3 matrix for the upright source video. A camera profile
-        may be supplied instead. If neither is provided, the configured horizontal FOV
-        is used. Outputs are camera-relative; intrinsics alone do not provide camera pose.
+        may be supplied instead. An optional camera tracker adds unverified world-frame
+        fields; otherwise outputs remain camera-relative.
         """
         settings = self.settings
         camera = settings.camera
@@ -57,10 +60,16 @@ class HandMotionEstimator:
             raise ValueError("Supply intrinsics either to the estimator or its settings, not both")
         if camera_profile is not None and camera.profile is not None:
             raise ValueError("Supply a camera profile either to the estimator or its settings, not both")
+        if camera_track is not None and camera.track is not None:
+            raise ValueError("Supply a camera tracker either to the estimator or its settings, not both")
         k = intrinsics if intrinsics is not None else camera.intrinsics
         profile = camera_profile if camera_profile is not None else camera.profile
-        if k is not None and profile is not None:
-            raise ValueError("Supply either camera intrinsics or a camera profile, not both")
+        track = camera_track if camera_track is not None else camera.track
+        if sum(x is not None for x in (k, profile, track)) > 1:
+            raise ValueError("Supply either intrinsics, a camera profile or a camera tracker")
+        offset = camera.sync_offset_s if sync_offset_s is None else sync_offset_s
+        if not -1 <= offset <= 1:
+            raise ValueError("sync_offset_s must be between -1 and 1")
 
         refinement = settings.refinement
         bundle = refinement.model_bundle.resolved()
@@ -81,6 +90,8 @@ class HandMotionEstimator:
                 parameters=bundle.parameters_path,
                 progress=progress,
                 camera_profile=profile,
+                camera_track=track,
+                sync_offset_s=offset,
                 hand_confidence=settings.detection.confidence_threshold,
                 detector=self.detector,
                 detector_dtype=settings.detection.model_dtype,
@@ -105,5 +116,8 @@ class HandMotionEstimator:
                 available=track["available"],
                 confidence=track["confidence"],
                 metadata=track_metadata,
+                joints_world=track.get("joints_world"), wrist_world=track.get("wrist_world"),
+                camera_to_world=track.get("camera_to_world"), camera_valid=track.get("camera_valid"),
+                valid_world=track.get("valid_world"),
             )
 

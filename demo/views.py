@@ -50,7 +50,7 @@ def pose_plot(tracks, frame, sides, relative, reference=None):
     return figure
 
 
-def pose_sequence_plot(tracks, sides, relative, reference=None, initial_frame=0):
+def pose_sequence_plot(tracks, sides, relative, reference=None, initial_frame=0, world=False):
     """Build the 3D view and coordinate-only frames for the complete sequence."""
     sources = {method: track["joints_camera"] for method, track in tracks.items()}
     if reference is not None:
@@ -67,7 +67,7 @@ def pose_sequence_plot(tracks, sides, relative, reference=None, initial_frame=0)
                 hand = joints[frame, side].copy()
                 if relative:
                     hand -= hand[:1]
-                hand = hand[:, [0, 2, 1]] * [1000, 1000, -1000]
+                hand = hand[:, [0, 2, 1]] * ([1000, 1000, 1000] if world else [1000, 1000, -1000])
                 if np.isfinite(hand).all():
                     points.append(hand)
                     xyz = [[], [], []]
@@ -83,6 +83,24 @@ def pose_sequence_plot(tracks, sides, relative, reference=None, initial_frame=0)
                     marker={"size": 3, "color": COLORS[method],
                             "symbol": "diamond" if side == 0 else "circle"},
                 ))
+        if world:
+            camera = next((track.get("camera_to_world") for track in tracks.values()
+                           if track.get("camera_to_world") is not None), None)
+            if camera is not None:
+                path = camera[:, :3, 3]
+                ok = np.isfinite(path).all(-1)
+                path = path[ok][:, [0, 2, 1]] * 1000
+                current = camera[frame, :3, 3]
+                current = current[[0, 2, 1]] * 1000 if np.isfinite(current).all() else [None] * 3
+                data.append(go.Scatter3d(x=path[:, 0] if len(path) else [],
+                                         y=path[:, 1] if len(path) else [],
+                                         z=path[:, 2] if len(path) else [], mode="lines",
+                                         name="Camera path", line={"color": "#555", "width": 3},
+                                         showlegend=frame == initial_frame))
+                data.append(go.Scatter3d(x=[current[0]], y=[current[1]], z=[current[2]],
+                                         mode="markers", name="Camera position",
+                                         marker={"color": "#111", "size": 5},
+                                         showlegend=frame == initial_frame))
         return data, points
 
     initial_data, _ = trace_data(initial_frame)
@@ -202,7 +220,7 @@ def pose_sequence_html(figure, frames, times, initial_index=0):
     return controls + chart
 
 
-def trajectory_plot(tracks, side, reference=None):
+def trajectory_plot(tracks, side, reference=None, world=False):
     figure = make_subplots(rows=4, cols=1, shared_xaxes=True,
                           subplot_titles=("Wrist x", "Wrist y", "Wrist depth z", "Thumb–index aperture"),
                           vertical_spacing=.08)

@@ -335,7 +335,12 @@ def validation(prepared, model, decoder, motion, reference):
     from hand_motion._core.refinement.pipeline import selection_score
 
     metrics = validation_reference(prepared, model, decoder, motion)
-    score, feasible = selection_score(metrics, reference, model.config.objective)
+    score, feasible = selection_score(
+        metrics,
+        reference,
+        model.config.objective,
+        model.config.wrist_speed_tolerance,
+    )
     return score, feasible, metrics
 
 

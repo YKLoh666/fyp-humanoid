@@ -23,6 +23,18 @@ def rotation_aligned_pose_error(prediction, target, valid):
     return float(np.linalg.norm(aligned - g, axis=-1).mean() * 1000)
 
 
+def root_orientation_error_deg(prediction, target, valid):
+    """Mean SO(3) geodesic error, with prediction and target in the same frame."""
+    valid = np.asarray(valid, bool) & np.isfinite(prediction).all((1, 2)) & np.isfinite(
+        target
+    ).all((1, 2))
+    if not valid.any():
+        return np.nan
+    relative = np.swapaxes(target[valid], -1, -2) @ prediction[valid]
+    cosine = np.clip((np.trace(relative, axis1=-2, axis2=-1) - 1) / 2, -1, 1)
+    return float(np.degrees(np.arccos(cosine)).mean())
+
+
 def pose_metrics(prediction, target, mask, rotations=None, left=False):
     mask = mask & np.isfinite(target).all(-1) & np.isfinite(prediction).all(-1)
     error = np.linalg.norm(prediction - target, axis=-1) * 1000
@@ -113,7 +125,9 @@ def paired_intervals(recording, reference, count=2000):
     return pd.DataFrame(rows)
 
 
-def motion_metrics(prediction, target, frames, rotations=None):
+def motion_metrics(
+    prediction, target, frames, rotations=None, root_rotation=None, gt_root_rotation=None
+):
     """Physical fidelity, anatomy and global wrist/depth metrics; no fitted alignment."""
     from hand_motion._core.data import relative
 
@@ -121,6 +135,10 @@ def motion_metrics(prediction, target, frames, rotations=None):
     g, gv = relative(target)
     mask = pv & gv & frames[:, None]
     row = pose_metrics(p, g, mask, rotations)
+    if root_rotation is not None and gt_root_rotation is not None:
+        row["root_orientation_deg"] = root_orientation_error_deg(
+            root_rotation, gt_root_rotation, frames
+        )
     row["rotation_aligned_mpjpe20"] = rotation_aligned_pose_error(p, g, mask.all(-1))
     parent, child = zip(*MANO_EDGES)
     a = p[:, child] - p[:, parent]

@@ -1,11 +1,12 @@
 """Settings for camera input, detection, and temporal refinement."""
 
-from dataclasses import dataclass, field
 import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping, Sequence
 
 from hand_motion._core.config import MotionConfig
+from hand_motion._core.demo.camera_track import CameraTrack
 
 
 @dataclass(frozen=True)
@@ -14,13 +15,17 @@ class CameraSettings:
 
     intrinsics: Sequence[Sequence[float]] | None = None
     profile: Mapping | None = None
+    track: CameraTrack | None = None
+    sync_offset_s: float = 0.0
     horizontal_fov_degrees: float = 60.0
 
     def __post_init__(self):
         if not 10 <= self.horizontal_fov_degrees <= 150:
             raise ValueError("Horizontal field of view must be between 10 and 150 degrees")
-        if self.intrinsics is not None and self.profile is not None:
-            raise ValueError("Choose intrinsics or a camera profile, not both")
+        if sum(x is not None for x in (self.intrinsics, self.profile, self.track)) > 1:
+            raise ValueError("Choose intrinsics, a camera profile or a camera tracker, not more than one")
+        if not -1 <= self.sync_offset_s <= 1:
+            raise ValueError("sync_offset_s must be between -1 and 1")
 
 
 @dataclass(frozen=True)

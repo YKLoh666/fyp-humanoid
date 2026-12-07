@@ -11,16 +11,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from hand_motion._core.demo.calibration import profile_for_video
 from hand_motion._core.config import Config
 from hand_motion._core.constants import SIDES
 from hand_motion._core.data import Recording
-from hand_motion._core.demo.demonstration import METHODS, export_methods
 from hand_motion._core.data.extract import extract_arrays, select_hands
+from hand_motion._core.data.wilor import LazyPipe, infer_frame
+from hand_motion._core.demo.calibration import profile_for_video
+from hand_motion._core.demo.camera_track import CameraTrack, attach_world_frame, to_camera_profile
+from hand_motion._core.demo.demonstration import METHODS, export_methods
 from hand_motion._core.geometry import crop_rotation
 from hand_motion._core.refinement.pipeline import verify_policy
 from hand_motion._core.utils import atomic_savez
-from hand_motion._core.data.wilor import LazyPipe, infer_frame
 
 
 def camera_matrix(width, height, horizontal_fov=60.0, original_k=None, original_size=None):
@@ -117,7 +118,8 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
                   original_k=None, policy="work/study/models/policy.json",
                   parameters="work/study/tuning/parameters.json", progress=None,
                   camera_profile=None, hand_confidence=.5, methods=None, motion_override=None,
-                  detector=None, detector_dtype="float32", target_fps=30, max_dimension=960):
+                  detector=None, detector_dtype="float32", target_fps=30, max_dimension=960,
+                  camera_track: CameraTrack | None = None, sync_offset_s=0.):
     """Normalize a clip, infer WiLoR, then export raw, structured and learned tracks.
 
     FFmpeg's display orientation and presentation timestamps determine the normalized
@@ -134,6 +136,12 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         raise ValueError("Maximum image dimension must be at least 64 pixels")
     if camera_profile is not None and original_k is not None:
         raise ValueError("Supply either a camera profile or a K matrix, not both")
+    if camera_track is not None and (camera_profile is not None or original_k is not None):
+        raise ValueError("Supply either a camera profile or a camera tracker, not both")
+    if not -1 <= sync_offset_s <= 1:
+        raise ValueError("sync_offset_s must be between -1 and 1")
+    if camera_track is not None and camera_profile is None:
+        camera_profile = to_camera_profile(camera_track)
     requested = tuple(METHODS if methods is None else methods)
     unknown_methods = set(requested) - set(METHODS)
     if unknown_methods:
@@ -147,9 +155,10 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         frozen = verify_policy(policy)
         if str(parameters.resolve()) not in frozen["sha256"]:
             raise ValueError("Parameters must be the file bound to this frozen model policy")
-    if "calibrated" in requested:
-        if parameters is None or not (parameters.parent / "calibration.json").is_file():
-            raise FileNotFoundError("Calibrated refinement requires calibration.json beside its parameters")
+    if "calibrated" in requested and (
+        parameters is None or not (parameters.parent / "calibration.json").is_file()
+    ):
+        raise FileNotFoundError("Calibrated refinement requires calibration.json beside its parameters")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise RuntimeError("Install FFmpeg (including ffprobe) before processing video")
     policy = Path(policy) if policy is not None else None
@@ -171,7 +180,12 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
     if camera_profile is not None:
         if original_k is not None:
             raise ValueError("Supply either a camera profile or a K matrix, not both")
-        original_k, distortion = profile_for_video(camera_profile, original_size)
+        try:
+            original_k, distortion = profile_for_video(camera_profile, original_size)
+        except ValueError as exc:
+            if camera_track is not None and "aspect ratio" in str(exc):
+                raise ValueError("Camera tracker image aspect ratio differs from the video. Use a matching tracker.") from exc
+            raise
     numerator, denominator = stream.get("avg_frame_rate", "0/1").split("/")
     source_fps = float(numerator) / max(float(denominator), 1)
     destination = Path(output_root) / uuid.uuid4().hex
@@ -204,7 +218,10 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         "distortion_corrected": bool(np.any(distortion)),
         "camera_profile": camera_profile,
         "assumed_horizontal_fov_degrees": horizontal_fov if original_k is None else None,
-        "camera_pose_available": False, "ground_truth_available": False,
+        "camera_pose_available": camera_track is not None, "ground_truth_available": False,
+        "camera_source": "tracker" if camera_track is not None else "profile" if camera_profile else "assumed_fov",
+        "camera_track": camera_track.summary if camera_track is not None else None,
+        "sync_offset_s": float(sync_offset_s), "source_start_time": stream.get("start_time"),
         "policy": str(policy.resolve()) if policy else None,
         "parameters": str(parameters.resolve()) if parameters else None,
         "hand_selection": "highest confidence per handedness; one person only",
@@ -253,6 +270,12 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
         methods=requested,
         motion_override=motion_override,
     )
+    if camera_track is not None:
+        attach_world_frame(paths, camera_track, len(detections), sync_offset_s)
+        atomic_savez(destination / "camera_track.npz", times=camera_track.times,
+                     state=camera_track.state, position=camera_track.position,
+                     quat_xyzw=camera_track.quat_xyzw, K=camera_track.K,
+                     size=np.asarray(camera_track.size))
     metadata.update({"mode": "video", "frames": len(detections), "exports": paths,
                      "model_label": "Deployment model", "ground_truth_available": False})
     (destination / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -268,11 +291,16 @@ def main(argv=None):
     parser.add_argument("--horizontal-fov", type=float, default=60.)
     parser.add_argument("--hand-confidence", type=float, default=.5)
     parser.add_argument("--intrinsics", type=Path, help='JSON with {"K": [[...], ...]}')
+    parser.add_argument("--camera-track", type=Path)
+    parser.add_argument("--sync-offset", type=float, default=0.)
     parser.add_argument("--output", type=Path, default=Path("work/demo"))
     args = parser.parse_args(argv)
     profile = json.loads(args.intrinsics.read_text()) if args.intrinsics else None
+    from hand_motion._core.demo.camera_track import load_camera_track
+    track = load_camera_track(args.camera_track) if args.camera_track else None
     path = process_video(args.video, args.output, args.seconds, args.horizontal_fov,
-                         camera_profile=profile, hand_confidence=args.hand_confidence,
+                         camera_profile=profile, camera_track=track, sync_offset_s=args.sync_offset,
+                         hand_confidence=args.hand_confidence,
                          progress=lambda fraction, message: print(message, flush=True))
     print(f"Saved demo to {path}")
 

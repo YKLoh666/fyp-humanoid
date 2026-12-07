@@ -34,7 +34,7 @@ Supply separate prediction fields for `left` and `right`. MANO methods require t
 
 ## Export schema
 
-Let `T` count source frames. The product uses metres and camera axes with **x right, y down and z forward**. Wrist subtraction preserves camera orientation. Egocentric camera motion therefore remains relevant when using successive camera-facing coordinates. A world- or robot-frame consumer needs its own frame transform.
+Let `T` count source frames. The product uses metres and camera axes with **x right, y down and z forward**. Wrist subtraction preserves camera orientation. Egocentric camera motion therefore remains relevant when using successive camera-facing coordinates. Demo footage processed with an optional camera tracker also includes phone-estimated world-frame arrays; other exports require a consumer-supplied transform.
 
 | Array | Shape | Description |
 | --- | --- | --- |
@@ -52,6 +52,12 @@ Let `T` count source frames. The product uses metres and camera axes with **x ri
 | `wrist_rotation_camera` | `T × 2 × 3 × 3` | Camera-space wrist rotation for the original handedness |
 | `betas` | `T × 2 × 10` | Refined MANO shape coefficients |
 | `meta` | scalar string | JSON including export schema, method, units, axes, joint order and motion settings |
+| `joints_world`, `joints_raw_world` | `T × 2 × 21 × 3` | Optional tracker-world joints; demo footage only |
+| `wrist_world` | `T × 2 × 3` | Optional tracker-world wrist position |
+| `joints_relative_world` | `T × 2 × 21 × 3` | Optional wrist-relative joints rotated into tracker world axes |
+| `wrist_rotation_world` | `T × 2 × 3 × 3` | Optional tracker-world wrist orientation |
+| `camera_to_world` | `T × 4 × 4` | Optional camera pose in tracker world, OpenCV camera axes |
+| `camera_valid`, `valid_world` | `T`, `T × 2` | Optional pose coverage and world-output validity |
 
 Indices are wrist 0, thumb 1–4, index 5–8, middle 9–12, ring 13–16 and little finger 17–20. The fingertip indices are `4, 8, 12, 16, 20`. The last three numerical arrays containing MANO parameters are present for `shape`, `articulation`, `stabilized`, `calibrated`, `orientation_refined`, `wrist_refined` and `refined`. The other methods export joints and masks. Earlier exports use the same numeric layout and masks and may omit the schema, frame-rate, joint-order and axes metadata fields.
 
