@@ -23,6 +23,47 @@ With no settings, the estimator uses WiLoR-mini, the local frozen `refined` mode
 
 The result contains `(frames, left/right, 21 joints, xyz)` camera-relative joint positions in metres, plus timestamps, confidence, detection availability, and validity masks. Joint order is OpenPose-21: wrist followed by thumb, index, middle, ring, and little finger. `sequence.wrist_camera` returns the wrist track. Call `sequence.save("hand_sequence.npz")` to save a pickle-free file for another stage.
 
+## Retrieve a precomputed ARCTIC sequence
+
+When the ARCTIC WiLoR prediction dataset has already been built, retrieve a recording
+without opening its RGB frames or running WiLoR again. Configure refinement as for video
+input; the API writes the result to disk and returns its path, so the full trajectory
+does not have to remain in memory:
+
+```python
+from hand_motion import (
+    EstimatorSettings,
+    HandMotionEstimator,
+    JointSequence,
+    RefinementSettings,
+)
+
+estimator = HandMotionEstimator(
+    EstimatorSettings(refinement=RefinementSettings(method="refined"))
+)
+path = estimator.retrieve_arctic(
+    "s06",
+    "espressomachine_use_01",
+    output_dir="runs/arctic_sequences",
+    # Optional. Defaults to $WORK_DIR/seqs (normally work/seqs).
+    cache_dir="work/seqs",
+)
+
+# Load the arrays only when the retargeter is ready to consume them.
+sequence = JointSequence.load(path)
+retargeter.set_hand_targets(sequence.joints_camera)
+```
+
+`retrieve_arctic(subject, sequence, *, output_dir, cache_dir=None)` reads the prepared
+recording cache at `<cache_dir>/<subject>/<sequence>.npz`, applies the estimator's
+configured method and model bundle, and writes
+`<output_dir>/<method>/<subject>_<sequence>.npz`. The returned value is a `Path`;
+`JointSequence.load(path)` gives the same typed result as video estimation. Set
+`ARCTIC_ROOT`, `MANO_DIR`, and `WORK_DIR` when the dataset, MANO assets, or default cache
+are outside the repository. The input must be a built paired ARCTIC recording cache
+(normally `work/seqs`), not the lower-level WiLoR detection pickle files in `work/dets`.
+Recordings absent from the prepared cache cannot be retrieved this way.
+
 ## Configure stages
 
 Each stage has its own settings object. Omitted settings use the defaults above.

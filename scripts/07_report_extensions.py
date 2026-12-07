@@ -15,13 +15,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
+import torch
 
 from hand_motion._core.config import Config, MotionConfig, NeuralConfig
 from hand_motion._core.data import load_recordings
 from hand_motion._core.evaluation.evaluate import summarize_outputs
 from hand_motion._core.evaluation.metrics import motion_metrics
 from hand_motion._core.refinement.motion import refine
-from hand_motion._core.refinement.neural import train
+from hand_motion._core.refinement.neural import device as neural_device, train
 from hand_motion._core.refinement.pipeline import STUDY_METHODS
 
 ROOT = Path("work/report_additions")
@@ -234,17 +235,32 @@ def runtime(records):
     result = {}
     for method in methods:
         checkpoint = None if method == "stabilized" else policy
+        # The structured baseline is NumPy/SciPy; learned stages place their
+        # models on the device selected by the refinement implementation.
+        active_device = torch.device("cpu") if method == "stabilized" else neural_device()
+
+        def sync():
+            if active_device.type == "cuda":
+                torch.cuda.synchronize(active_device)
+
         refine(record, 0, motion, method, checkpoint)
         refine(record, 1, motion, method, checkpoint)  # warm up both hands
+        sync()
         timings = []
         for _ in range(3):
+            sync()
             start = time.perf_counter()
             for side in (0, 1):
                 refine(record, side, motion, method, checkpoint)
+            sync()  # CUDA work is asynchronous; include it in elapsed time.
             timings.append(time.perf_counter() - start)
         median = sorted(timings)[1]
         duration = float(record.timestamps[-1] - record.timestamps[0] + 1 / 30)
         result[method] = {
+            "device": (
+                f"{active_device} ({torch.cuda.get_device_name(active_device)})"
+                if active_device.type == "cuda" else "cpu"
+            ),
             "median_seconds": median,
             "video_seconds": duration,
             "seconds_per_video_second": median / duration,
@@ -253,7 +269,8 @@ def runtime(records):
     output = ROOT / "refinement_runtime.json"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps({
-        "device": "CPU (CUDA unavailable in the measurement environment)",
+        "device_selection": "CPU for structured baseline; automatic PyTorch device for learned stages",
+        "cuda_available": torch.cuda.is_available(),
         "recording": record.key,
         "frames": len(record.timestamps),
         "hands": 2,
