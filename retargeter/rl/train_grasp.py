@@ -358,6 +358,8 @@ WARM_START_FREE_KEYS = (
     # and those warm-start a fine-tune on one new recording (rl/finetune_demo.py).
     "start_frame", "end_frame", "position_noise", "yaw_noise_deg",
     "demos", "demo_split", "demo_split_seeds", "demo_id", "segment", "segment_kinds", "hand_sources", "hand_source",
+    # A fine-tune may hand the approach back to the replay (the source policy acted from the window start).
+    "act_from_grasp",
 )
 
 

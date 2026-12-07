@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Pack what the skill-chain and general-carry training need into one archive for a remote machine:
 # the code, the robot models, the ketchup recordings (data/ketchup/<subject>/) and their retargeted
-# hands, the bottle set; if built, the demo set (output/demos) and the v2 chain policies the general
-# policies warm-start from (each chosen run's config and selected checkpoint only).
+# hands, the bottle set; if built, the demo set (output/demos), the clips (output/clips/<clip>: demos.json,
+# chain_config.yaml) and the v2 chain policies the general policies and the clips' skills warm-start
+# from (each chosen run's config and selected checkpoint only).
 #
 #   bash scripts/pack_training_bundle.sh                 # -> fyp_training_bundle.tar.gz
 #   bash scripts/pack_training_bundle.sh other_name.tar.gz
@@ -31,6 +32,14 @@ if [ -f output/demos/demos.json ]; then
 else
   echo "note: no output/demos/demos.json (python -m simulation.demos build); general-carry training needs it" >&2
 fi
+# The demo set with smoothed video hands (scripts/run_finetunes.sh smoothed); it also reads output/demos.
+if [ -f output/demos_smooth/demos.json ]; then
+  paths+=(output/demos_smooth)
+fi
+# Clips (python -m simulation.demos chain): their demo set and chain config, not their training output.
+for clip in output/clips/*/; do
+  [ -f "${clip}chain_config.yaml" ] && paths+=("${clip}demos.json" "${clip}chain_config.yaml")
+done
 for skill in output/bottle_chain_v2/skill_1_first_carry output/bottle_chain_v2/skill_2_left_pickup; do
   [ -f "$skill/done.json" ] || continue
   run=$(sed -n 's/^  "run": "\(.*\)",$/\1/p' "$skill/done.json")

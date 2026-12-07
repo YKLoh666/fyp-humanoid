@@ -3,6 +3,7 @@
     python -m simulation.demos build                  # data/ketchup/<subject>/<sequence>.npz (+ data/arctic/*.npz)
     python -m simulation.demos build --estimate pred  # estimated hands = the export's raw WiLoR
     python -m simulation.demos list                   # segments per split, hand and kind
+    python -m simulation.demos chain --demo s10_ketchup_grab_01 --span 33 280   # a clip (below)
 
 The general one-hand carry policies (``configs/general_carry_sac.yaml``, ``rl/train_general.py``)
 train on every person's carries instead of one recording, so that a new video's retargeted motion
@@ -49,6 +50,18 @@ Two-handed parts (handovers, carries in both hands, turning over) are not one-ha
 are replayed (a later stage).
 
 Splits by subject, as hand_motion's (``SUBJECT_SPLITS``), so neither half has seen a test person.
+
+Clips (per-video fine-tuning, 2026-12-07). The general policies did not learn (pilot), so a video is
+instead trained on its own: a clip (a span of one recording that starts with the bottle at rest) is
+cut into consecutive one-hand windows (``chain_windows``): grasp, lift, carry and turn it (up to
+upside down) with one hand, hand it over, put it down; no two-hand holds. Each window is a skill of
+a chain (``rl/chain.py``, ``rl/train_chain.py``) of the hand that has the bottle while the other
+replays the person's; the next skill starts from the previous one's end states (state banks), so the
+handovers are trained across. ``chain`` writes ``<clip>/demos.json`` (the recording with the windows
+as its segments) and ``<clip>/chain_config.yaml`` (bottle chain v2's environment, each skill
+warm-started from v2's policy of its hand, ``WARM_START``); then
+``python -m rl.train_chain --config <clip>/chain_config.yaml --output-dir <clip>/chain``
+(``scripts/run_clips.sh`` for several at once).
 """
 
 from __future__ import annotations
@@ -78,7 +91,15 @@ DEMO_SET = DEMOS_DIR / "demos.json"
 OBJECT_NAME = "ketchup"  # ARCTIC's only bottle
 RETARGET_PROFILE = "power"  # as the scene's own retargeting (simulation/arctic_ketchup.py RETARGET_DIR)
 SOURCES = ("exact", "estimated")
-KINDS = ("carry", "pickup")
+# carry / pickup: one hand from rest to the put-down / until the other hand joins (find_segments);
+# receive: a clip's window that starts at a handover (chain_windows).
+KINDS = ("carry", "pickup", "receive")
+# The policies a clip's skills start from (bottle chain v2): its chosen run of each hand's skill.
+WARM_START = {
+    "right": "output/bottle_chain_v2/skill_1_first_carry",
+    "left": "output/bottle_chain_v2/skill_2_left_pickup",
+}
+CHAIN_BASE_CONFIG = PROJECT_ROOT / "configs" / "bottle_chain_v2_sac.yaml"
 EXACT_KEYPOINTS = "gt_world"
 ESTIMATED_KEYPOINTS = "est_world"
 # hand_motion's protocol as of the exports of 2026-12-07 (meta.config of pipeline 29be38e767: s03 and
@@ -107,23 +128,31 @@ class SegmentRules:
     pickup_frames: int = 50  # a pickup ends this many frames after its onset
     pickup_margin: int = 5  # or this many before the other hand's first hold
     min_held: int = 30  # a pickup needs at least this many frames after its onset
+    # A clip's chain of one-hand windows (chain_windows):
+    min_solo: int = 20  # a hand holding alone this long has the bottle (shorter: a touch while the other holds)
+    max_both: int = 40  # both hands longer than this: a two-hand hold, which a clip may not have
+    bridge: int = 3  # gaps of up to this many frames in which no hand holds do not end a hand's hold
+    min_window: int = 15  # every window has at least this many frames
 
 
 @dataclass(frozen=True)
 class Segment:
     side: str
-    kind: str  # carry or pickup
+    kind: str  # carry, pickup or receive (KINDS)
     start: int  # the policy's window, inclusive frames
     end: int
     carry: tuple[int, int]  # the person's carry segment
     window: tuple[int, int]  # the full window of that carry in the recording's chain
     estimated: bool = True  # usable with the estimated hands (the hand is reliable over start..end)
+    tilt: float | None = None  # the bottle's largest tilt from upright in the window, degrees (chain windows)
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "Segment":
+        tilt = values.get("tilt")
         return cls(
             str(values["side"]), str(values["kind"]), int(values["start"]), int(values["end"]),
             tuple(int(v) for v in values["carry"]), tuple(int(v) for v in values["window"]), bool(values.get("estimated", True)),
+            None if tilt is None else float(tilt),
         )
 
 
@@ -273,6 +302,138 @@ def find_segments(reference: ObjectReference, rules: SegmentRules = SegmentRules
             continue
         segments.append(Segment(starter, "pickup", start, pickup_end, (first, last), window))
     return segments
+
+
+# --- a clip: a chain of one-hand windows ------------------------------------------------
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """(first, last) of each run of True, inclusive."""
+    padded = np.concatenate([[0], np.asarray(mask, dtype=np.int8), [0]])
+    edges = np.flatnonzero(np.diff(padded))
+    return [(int(a), int(b) - 1) for a, b in zip(edges[::2], edges[1::2])]
+
+
+def tilt_degrees(reference: ObjectReference) -> np.ndarray:
+    """Per frame, the person's bottle's tilt from how it stands at frame 0, degrees."""
+    rotations = reference.poses[:, :3, :3]
+    up = rotations[0].T @ np.array([0.0, 0.0, 1.0])
+    return np.degrees(np.arccos(np.clip((rotations @ up)[:, 2], -1.0, 1.0)))
+
+
+def _solo_blocks(held: dict[str, np.ndarray], first: int, last: int, rules: SegmentRules) -> list[tuple[str, int, int]]:
+    """(hand, first, last) of the stretches of [first, last] in which one hand has the bottle: runs of at
+    least ``min_solo`` frames in which it holds alone (no-hold gaps up to ``bridge`` frames bridged), in
+    order, consecutive runs of the same hand merged (the other hand only touched it in between)."""
+    right, left = held["right"][first : last + 1], held["left"][first : last + 1]
+    nobody = ~right & ~left
+    runs = []
+    for side, own, other in (("right", right, left), ("left", left, right)):
+        solo = own & ~other
+        for a, b in _runs(~solo):
+            if a > 0 and b < len(solo) - 1 and b - a + 1 <= rules.bridge and nobody[a : b + 1].all():
+                solo[a : b + 1] = True
+        runs += [(side, first + a, first + b) for a, b in _runs(solo) if b - a + 1 >= rules.min_solo]
+    blocks: list[tuple[str, int, int]] = []
+    for side, a, b in sorted(runs, key=lambda run: run[1]):
+        if blocks and blocks[-1][0] == side:
+            blocks[-1] = (side, blocks[-1][1], b)
+        else:
+            blocks.append((side, a, b))
+    return blocks
+
+
+def chain_windows(
+    reference: ObjectReference, rules: SegmentRules = SegmentRules(), span: tuple[int, int] | None = None,
+) -> list[Segment]:
+    """A clip as consecutive one-hand windows over ``span`` (inclusive frames; default the whole
+    recording), each a skill of a chain (``rl/chain.py``) of the hand that has the bottle in it while the
+    other hand replays the person's.
+
+    The bottle's carries (runs of frames off its rest) are split where it changes hands:
+    * a hand *has* the bottle in a run of ``min_solo`` frames or more in which it holds alone; a
+      shorter run (the other hand touching or regrasping while the first holds) does not change who
+      has it;
+    * a handover is the boundary between two hands' stretches, at the middle of the frames between
+      them (both hands holding, ``max_both`` frames at most);
+    * between carries (a put-down) the boundary is ``tail`` frames after the put-down, or ``min_lead``
+      frames before the next hold onset if that is sooner (as ``find_segments``).
+    The first window starts ``lead`` frames before the first hold onset, the last ends ``tail`` frames
+    after the put-down (or at the span's end). Kinds: ``carry`` (from rest to the put-down), ``pickup``
+    (from rest to a handover or the span's end), ``receive`` (from a handover). A turn is a window with
+    a large ``tilt``.
+
+    Raises ValueError if the span has a two-hand hold (both hands over ``max_both`` frames), a carry no
+    hand has alone (pushed, or carried in both hands), starts with the bottle off its rest, or a window
+    would be shorter than ``min_window`` frames."""
+    count = reference.frame_count
+    first, last = (0, count - 1) if span is None else (int(span[0]), int(span[1]))
+    if not 0 <= first < last < count:
+        raise ValueError(f"span {first}-{last} is not inside the recording's frames 0-{count - 1}")
+    held = reference.held
+    long_holds = [
+        (a, b) for a, b in _runs(held["right"] & held["left"]) if b >= first and a <= last and b - a + 1 > rules.max_both
+    ]
+    if long_holds:
+        raise ValueError(
+            "both hands hold the bottle in frames " + ", ".join(f"{a}-{b}" for a, b in long_holds)
+            + f" (over {rules.max_both} frames): a two-hand hold, which a chain of one-hand skills cannot take"
+        )
+    carries = [(a, b) for a, b in reference.carry_segments if b >= first and a <= last]
+    if not carries:
+        raise ValueError(f"the bottle is not carried in frames {first}-{last}")
+    if carries[0][0] <= first:
+        raise ValueError(f"frame {first} is in the carry {carries[0][0]}-{carries[0][1]}: start the span with the bottle at rest")
+    tilt = tilt_degrees(reference)
+
+    # Per carry: who has the bottle when, and the frame its first hand's hold begins.
+    stretches: list[list[tuple[str, int, int]]] = []
+    onsets: list[int] = []
+    floor = first
+    for c0, c1 in carries:
+        blocks = [block for block in _solo_blocks(held, floor, min(c1, last), rules) if block[2] >= c0]
+        if not blocks:
+            raise ValueError(
+                f"no hand holds the bottle alone for {rules.min_solo} frames in its carry {c0}-{c1} "
+                "(carried in both hands, or pushed)"
+            )
+        stretches.append(blocks)
+        onset = _hold_onset(held[blocks[0][0]], c0, c1, floor)
+        onsets.append(blocks[0][1] if onset is None else onset)
+        floor = c1 + 1
+
+    windows: list[Segment] = []
+    start = max(onsets[0] - rules.lead, first)
+    for index, ((c0, c1), blocks) in enumerate(zip(carries, stretches)):
+        boundaries = [(a_end + b_start) // 2 for (_, _, a_end), (_, b_start, _) in zip(blocks, blocks[1:])]
+        if index + 1 < len(carries):
+            end = max(min(c1 + rules.tail, onsets[index + 1] - rules.min_lead), c1 + 1)
+        else:
+            end = min(c1 + rules.tail, last)
+        put_down = c1 <= last
+        edges = [start, *boundaries, end]
+        for number, (side, _, _) in enumerate(blocks):
+            a, b = edges[number], edges[number + 1]
+            if number == 0:
+                kind = "carry" if put_down and len(blocks) == 1 else "pickup"
+            else:
+                kind = "receive"
+            if b - a + 1 < rules.min_window:
+                raise ValueError(
+                    f"the {side} hand's window {a}-{b} ({kind}) is shorter than {rules.min_window} frames: "
+                    "choose a span that ends before it or starts after it"
+                )
+            windows.append(Segment(side, kind, a, b, (c0, c1), (a, b), tilt=round(float(tilt[a : b + 1].max()), 1)))
+        start = end
+    if not reference.resting[windows[0].start]:
+        raise ValueError(f"the bottle is not standing on its support at frame {windows[0].start}")
+    return windows
+
+
+def describe_windows(windows: list[Segment]) -> str:
+    return "\n".join(
+        f"  {number + 1}. {w.side:5s} {w.kind:7s} frames {w.start}-{w.end} ({w.end - w.start + 1} frames), "
+        f"tilt up to {w.tilt:.0f} deg{'' if w.estimated else ', estimated hands unreliable'}"
+        for number, w in enumerate(windows)
+    )
 
 
 # --- building -----------------------------------------------------------------------------
@@ -506,6 +667,131 @@ def build(
     return path
 
 
+def estimated_reliable(demo: DemoSpec) -> dict[str, np.ndarray] | None:
+    """Per hand, the frames where the video estimate found it (not gap-filled), or None."""
+    source = demo.sources.get("estimated")
+    if source is None:
+        return None
+    with np.load(resolve(source.sequence_path), allow_pickle=False) as archive:
+        return {side: archive[f"{side}_est_reliable"].astype(bool) for side in SIDES}
+
+
+def warm_start_run(path: str) -> str:
+    """A skill folder's chosen run (its done.json), or ``path`` itself if it is a run."""
+    folder = resolve(path)
+    done = folder / "done.json"
+    if done.is_file():
+        return str(json.loads(done.read_text(encoding="utf-8"))["run"])
+    if (folder / "config.json").is_file():
+        return relative(folder)
+    raise FileNotFoundError(f"{path}: neither a trained skill (done.json) nor a run (config.json)")
+
+
+def write_clip(
+    demo: DemoSpec, windows: list[Segment], output: Path, source: str, *, span: tuple[int, int],
+    steps: int = 150_000, seeds_per_skill: int = 2, base_config: Path = CHAIN_BASE_CONFIG,
+) -> tuple[Path, Path]:
+    """A clip's ``demos.json`` (its recording, with the chain's windows as segments) and
+    ``chain_config.yaml`` (``rl/train_chain.py``: a skill per window, warm-started from v2's policy of
+    its hand, on the bottle set, with the ``source`` hands)."""
+    import yaml
+
+    output.mkdir(parents=True, exist_ok=True)
+    demos_path = output / "demos.json"
+    clip = replace(demo, segments=tuple(windows))
+    demos_path.write_text(json.dumps({
+        "version": 1, "rules": asdict(SegmentRules()), "retarget_profile": RETARGET_PROFILE,
+        "clip": {"demo": demo.id, "span": list(span), "source": source}, "skipped": [], "demos": [clip.to_dict()],
+    }, indent=2), encoding="utf-8")
+    _load.cache_clear()
+
+    payload = yaml.safe_load(base_config.read_text(encoding="utf-8"))
+    environment = dict(payload["environment"])
+    # act_from_grasp: each skill's hand replays the person's approach until 3 frames before its grasp (the
+    # v2 policies' approach habits knock another person's bottle over; diagnosis of 2026-12-07).
+    environment.update(demos=relative(demos_path), demo_id=demo.id, segment_kinds=list(KINDS), hand_source=source,
+                       act_from_grasp=3)
+    warm = {side: warm_start_run(path) for side, path in WARM_START.items()}
+    payload.update(
+        experiment=f"clip_{output.name}",
+        environment=environment,
+        skills=[
+            {"name": f"{window.side}_{window.kind}", "start": window.start, "end": window.end, "sides": [window.side],
+             "segment": number, "init_from": warm[window.side]}
+            for number, window in enumerate(windows)
+        ],
+        chain={"bank_seeds": {"start": 100, "end": 299}, "min_bank_states": 10, "seeds_per_skill": seeds_per_skill,
+               "evaluate_bottles": "test"},
+        sac={**payload["sac"], "total_timesteps": steps, "checkpoint_frequency": 10_000},
+    )
+    config_path = output / "chain_config.yaml"
+    header = (
+        f"# Clip {output.name}: {demo.id} frames {span[0]}-{span[1]} with the {source} hands, as a chain of one-hand\n"
+        f"# skills (written by python -m simulation.demos chain; environment, rewards and SAC as\n"
+        f"# {relative(base_config)}; each skill warm-starts from that chain's policy of its hand).\n#\n"
+        + "".join(f"# {line}\n" for line in describe_windows(windows).splitlines())
+        + f"#\n#   python -m rl.train_chain --config {relative(config_path)} --output-dir {relative(output / 'chain')}\n"
+    )
+    config_path.write_text(header + yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+    return demos_path, config_path
+
+
+def make_clip(args: argparse.Namespace) -> int:
+    """The ``chain`` command."""
+    if bool(args.demo) == bool(args.pair):
+        raise SystemExit("give --demo (a recording of --demos) or --pair NPZ OBJECT_NPY")
+    if args.pair:
+        npz, object_poses = (Path(path) for path in args.pair)
+        demo_id = demo_identity(npz)[0]
+    else:
+        demo_id = args.demo
+    span = tuple(args.span) if args.span else None
+    name = f"{demo_id}_{span[0]}-{span[1]}_{args.source}" if span else f"{demo_id}_{args.source}"
+    output = resolve(args.output or Path("output") / "clips" / name)
+    if args.pair:
+        if args.dry_run:
+            reference = build_reference(OBJECT_NAME, path=aligned_object_poses(npz, object_poses, output / demo_id),
+                                        sequence_path=npz, keypoint_array=EXACT_KEYPOINTS)
+            print(describe_windows(chain_windows(reference, span=span)))
+            return 0
+        build([(npz, object_poses)], output, estimate=args.estimate, split=args.split or "test")
+        demos = load_demo_set(output / "demos.json")
+    else:
+        demos = load_demo_set(args.demos)
+        if demo_id not in demos:
+            raise SystemExit(f"{demo_id} is not in {args.demos}")
+    demo = demos[demo_id]
+    if args.source not in demo.sources:
+        raise SystemExit(f"{demo_id} has no {args.source} hands")
+    try:
+        windows = chain_windows(demo_reference(demo), span=span)
+    except ValueError as error:
+        raise SystemExit(f"{demo_id}: {error}")
+    # A window plays the estimated hands if the estimate lost its hand (gaps over from_video.clean.MAX_GAP,
+    # interpolated) in at most --max-unreliable of its frames.
+    reliable = estimated_reliable(demo)
+    lost = [None if reliable is None else int((~reliable[w.side][w.start : w.end + 1]).sum()) for w in windows]
+    windows = [replace(w, estimated=count is not None and count <= args.max_unreliable) for w, count in zip(windows, lost)]
+    print(f"{demo_id} frames {windows[0].start}-{windows[-1].end}: {len(windows)} one-hand window(s)")
+    print(describe_windows(windows))
+    if reliable is not None:
+        print("  frames of the active hand the video estimate lost (interpolated): "
+              + ", ".join(f"{number + 1}: {count}" for number, count in enumerate(lost)))
+    unreliable = [number + 1 for number, w in enumerate(windows) if not w.estimated]
+    if args.source == "estimated" and unreliable:
+        if not args.allow_unreliable:
+            raise SystemExit(f"the video estimate loses the active hand in more than {args.max_unreliable} frames of "
+                             f"window(s) {unreliable}: choose another span, --source exact, or --allow-unreliable")
+        windows = [replace(w, estimated=True) for w in windows]
+    if args.dry_run:
+        return 0
+    demos_path, config_path = write_clip(demo, windows, output, args.source, span=(windows[0].start, windows[-1].end),
+                                         steps=args.steps, seeds_per_skill=args.seeds_per_skill)
+    print(f"wrote {relative(demos_path)} and {relative(config_path)}")
+    print(f"train: python -m rl.train_chain --config {relative(config_path)} --output-dir {relative(output / 'chain')}")
+    return 0
+
+
 def describe(demos: dict[str, DemoSpec]) -> str:
     """Segments per split, hand and kind (and how many are usable with the estimated hands)."""
     lines = []
@@ -540,10 +826,30 @@ def main() -> int:
     make.add_argument("--workers", type=int, default=None)
     show = sub.add_parser("list", help="Segments of a demo set.")
     show.add_argument("--demos", type=Path, default=DEMO_SET)
+    clip = sub.add_parser("chain", help="A clip: a recording's span as a chain of one-hand skills (demos.json + chain_config.yaml).")
+    clip.add_argument("--demo", default=None, help="A recording of --demos.")
+    clip.add_argument("--demos", type=Path, default=DEMO_SET)
+    clip.add_argument("--pair", nargs=2, type=Path, default=None, metavar=("NPZ", "OBJECT_NPY"),
+                      help="Or a new recording: prepared and retargeted into --output.")
+    clip.add_argument("--split", default=None, help="With --pair: its split (default test).")
+    clip.add_argument("--estimate", choices=("auto", "refined", "pred", "none"), default="auto")
+    clip.add_argument("--span", nargs=2, type=int, default=None, metavar=("FIRST", "LAST"),
+                      help="Frames of the clip (default the whole recording); start with the bottle at rest.")
+    clip.add_argument("--source", choices=SOURCES, default="estimated", help="Hands the skills train and test with.")
+    clip.add_argument("--output", type=Path, default=None, help="Default output/clips/<demo>_<first>-<last>_<source>.")
+    clip.add_argument("--steps", type=int, default=150_000, help="Training steps per run.")
+    clip.add_argument("--seeds-per-skill", type=int, default=2)
+    clip.add_argument("--max-unreliable", type=int, default=12,
+                      help="Frames of a window in which the estimate may have lost its hand (default 12, 0.4 s).")
+    clip.add_argument("--allow-unreliable", action="store_true",
+                      help="Use the estimated hands even in windows where the estimate lost the active hand longer.")
+    clip.add_argument("--dry-run", action="store_true", help="Only print the windows.")
     args = parser.parse_args()
     if args.command == "list":
         print(describe(load_demo_set(args.demos)))
         return 0
+    if args.command == "chain":
+        return make_clip(args)
     pairs, skipped = discover(tuple(args.source) if args.source else (SUBJECTS_DIR, ARCTIC_DIR), tuple(args.sequences))
     pairs += [tuple(pair) for pair in args.pair]
     for reason in skipped:

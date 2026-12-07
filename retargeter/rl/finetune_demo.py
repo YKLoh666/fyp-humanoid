@@ -78,12 +78,34 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--validation-seeds", default="60-79")
     parser.add_argument("--test-seeds", default="80-99")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--act-from-grasp", type=int, default=None,
+                        help="The policy acts from this many frames before the person's grasp; before that the hand "
+                             "replays the approach (a warm start's approach habits knock another person's bottle over).")
+    parser.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
+                        help="Environment setting for training, choice and comparison (YAML value), e.g. "
+                             "bottle_id=ketchup (the video's own bottle) or position_noise=0.005; repeatable.")
+    parser.add_argument("--sac", action="append", default=[], metavar="KEY=VALUE",
+                        help="SAC setting (YAML value), e.g. actor_learning_rate_scale=1.0; repeatable.")
     return parser.parse_args()
+
+
+def parse_settings(items: list[str]) -> dict[str, Any]:
+    """``KEY=VALUE`` strings to a mapping, each value read as YAML (``0.005``, ``ketchup``, ``[0.1, 0.2]``)."""
+    settings = {}
+    for item in items:
+        key, separator, value = item.partition("=")
+        if not separator or not key.strip():
+            raise ValueError(f"expected KEY=VALUE, got {item!r}")
+        settings[key.strip()] = yaml.safe_load(value)
+    return settings
 
 
 def main() -> int:
     args = _parse_args()
     payload = load_yaml_config(args.config)
+    if args.act_from_grasp is not None:
+        payload["environment"] = {**payload["environment"], "act_from_grasp": args.act_from_grasp}
+    payload["environment"] = {**payload["environment"], **parse_settings(args.env)}
     if args.demos:
         payload["environment"] = {**payload["environment"], "demos": args.demos}
     demos = load_demo_set(payload["environment"]["demos"])
@@ -106,7 +128,7 @@ def main() -> int:
         raise ValueError("--checkpoint-frequency must be a multiple of --n-envs")
     sac = {
         "total_timesteps": args.steps, "n_envs": args.n_envs, "gradient_steps": args.n_envs,
-        "checkpoint_frequency": args.checkpoint_frequency,
+        "checkpoint_frequency": args.checkpoint_frequency, **parse_settings(args.sac),
     }
     training = finetune_payload(payload, args.side, args.demo, source, init_from, sac, args.segment)
     config_path = output / "train.yaml"

@@ -9,6 +9,8 @@
 #   bash scripts/run_chain.sh --config configs/bottle_chain_sac.yaml --output-dir output/bottle_chain --n-envs 5
 #   bash scripts/run_chain.sh --general              # the general one-hand carry policies (rl/train_general.py,
 #                                                    # configs/general_carry_sac.yaml) into output/general
+#   bash scripts/run_chain.sh --share 3 --config <clip>/chain_config.yaml --output-dir <clip>/chain
+#                                                    # one of 3 drivers on this machine (scripts/run_clips.sh)
 #
 # Follow it:   tail -f <output dir>/driver.log           (default output/chain)
 # Where it is: bash scripts/status_chain.sh <output dir>
@@ -50,6 +52,8 @@ while [ $# -gt 0 ]; do
     --n-envs=*) n_envs="${1#*=}"; n_envs_given=yes; shift ;;
     --workers) workers="$2"; shift 2 ;;
     --workers=*) workers="${1#*=}"; shift ;;
+    --share) share="$2"; shift 2 ;;
+    --share=*) share="${1#*=}"; shift ;;
     --output-dir) out="$2"; args+=("$1" "$2"); shift 2 ;;
     --output-dir=*) out="${1#*=}"; args+=("$1"); shift ;;
     *) args+=("$1"); shift ;;
@@ -57,10 +61,25 @@ while [ $# -gt 0 ]; do
 done
 
 mkdir -p "$out"
-# One driver at a time: two would share the CPUs and slow both.
-if pgrep -f "rl\.train_(chain|general)" >/dev/null 2>&1; then
-  echo "a training driver is already running (pgrep -af 'rl.train_'); stop it first: bash scripts/stop_chain.sh"
-  exit 1
+if [ -n "${share:-}" ]; then
+  # One of $share drivers (a clip's chain each, scripts/run_clips.sh): sized to its share of the CPUs,
+  # 2 runs per skill (a clip's seeds_per_skill), n_envs a divisor of the 10k-step checkpoints.
+  if [ -f "$out/driver.pid" ] && kill -0 "$(cat "$out/driver.pid")" 2>/dev/null; then
+    echo "$out is already training (pid $(cat "$out/driver.pid"))"
+    exit 1
+  fi
+  cpus=$(( cpus / share )); if [ "$cpus" -lt 1 ]; then cpus=1; fi
+  if [ -z "${n_envs_given:-}" ]; then
+    want=$(( cpus / 2 - 1 )); n_envs=1
+    for fit in 8 5 4 2; do if [ "$want" -ge "$fit" ]; then n_envs=$fit; break; fi; done
+  fi
+  workers=$(( cpus > 1 ? cpus : 1 ))
+else
+  # One driver at a time: two would share the CPUs and slow both.
+  if pgrep -f "rl\.train_(chain|general)" >/dev/null 2>&1; then
+    echo "a training driver is already running (pgrep -af 'rl.train_'); stop it first: bash scripts/stop_chain.sh"
+    exit 1
+  fi
 fi
 # The general policies train 6 runs at once (2 hands x 3 seeds), each n_envs simulations + a learner.
 

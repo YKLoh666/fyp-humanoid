@@ -48,6 +48,32 @@ class ChainEnvironmentTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.env.close()
 
+    def test_actions_wait_for_the_grasp_with_act_from_grasp(self) -> None:
+        """act_from_grasp: before the active hand's first hold (s01's right hand: frame 41) less the lead,
+        the hands replay the person's approach whatever the policy does; then its actions act."""
+        env = ArcticSequenceEnv(ArcticSequenceConfig(
+            start_frame=31, end_frame=96, active_sides=("right",), act_from_grasp=3, **CHAIN
+        ))
+        try:
+            self.assertEqual(env.act_frame, 38)
+            traces = []
+            for value in (0.0, 0.8):
+                env.reset(seed=4)
+                trace = []
+                while env.frame < 45:
+                    observation, *_ = env.step(np.full(env.action_size, value))
+                    trace.append((env.frame, observation))
+                traces.append(trace)
+            before = [i for i, (frame, _) in enumerate(traces[0]) if frame < 38]
+            self.assertTrue(before)
+            for i in before:  # identical while waiting
+                np.testing.assert_array_equal(traces[0][i][1], traces[1][i][1])
+            self.assertFalse(np.array_equal(traces[0][-1][1], traces[1][-1][1]))  # then the actions act
+        finally:
+            env.close()
+        with self.assertRaises(ValueError):
+            ArcticSequenceConfig(act_from_grasp=-1)
+
     def test_playback_slows_where_the_person_is_fast(self) -> None:
         env = self.env
         rates = env.rates
@@ -213,6 +239,18 @@ class ChainToolingTest(unittest.TestCase):
         self.assertEqual(config.follow_mode, "displacement")
         with self.assertRaises(ValueError):
             parse_skills({"skills": [{"name": "a", "start": 31, "end": 60}, {"name": "b", "start": 61, "end": 90}]})
+
+    def test_clip_skills_name_their_segment(self) -> None:
+        """A clip's skills (simulation.demos chain) are segments of its demo set's recording."""
+        payload = {"environment": {"object_name": "ketchup"}, "skills": [
+            {"name": "right_pickup", "start": 33, "end": 112, "sides": ["right"], "segment": 0},
+            {"name": "left_receive", "start": 112, "end": 178, "sides": ["left"], "segment": 1},
+        ]}
+        skills = parse_skills(payload)
+        self.assertEqual([skill.segment for skill in skills], [0, 1])
+        self.assertEqual(skill_training_payload(payload, skills[1], None)["environment"]["segment"], 1)
+        legacy = skill_training_payload(payload, replace(skills[1], segment=None), None)["environment"]
+        self.assertNotIn("segment", legacy)
 
     def test_runs_and_states_carry_over_between_skills(self) -> None:
         payload, _ = load_chain(DEFAULT_CONFIG)

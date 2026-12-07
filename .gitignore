@@ -2,6 +2,7 @@
 output
 # Remote-training archives (scripts/pack_training_bundle.sh, README "Training on a remote machine")
 fyp_training_bundle.tar.gz
+fyp_finetune_bundle.tar.gz
 chain_results.tar.gz
 fyp_update_*.tar.gz
 # Files the current pipeline does not use (see retargeter/recycle_bin/MANIFEST.md)

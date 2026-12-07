@@ -153,6 +153,9 @@ Many demonstrations (2026-12-07, ``configs/general_carry_sac.yaml``; off by defa
   video-quality hands.
 * Episode metrics ``condition_demo``, ``condition_subject``, ``condition_segment``,
   ``condition_segment_kind`` and ``condition_hand_source``.
+* A clip's chain (``simulation.demos chain``): each skill fixes ``demo_id`` and ``segment`` (one
+  window of the clip) and may then start from a state bank (``start_states``); a snapshot of the
+  previous skill's window continues in this one's segment.
 The observation is unchanged, so policies of the skill chains warm-start on a demo set.
 """
 
@@ -300,6 +303,10 @@ class ArcticSequenceConfig:
     # Curriculum: episode end (None = end_frame) and the chance to start at a later untouched rest.
     horizon_frame: int | None = None
     random_start_probability: float = 0.0
+    # The policy's actions take effect from this many recorded frames before the active hands' first hold
+    # in the window; before that the hands replay the person's approach (None: from the window start).
+    # A warm-started policy's approach habits otherwise carry over to another person's approach.
+    act_from_grasp: int | None = None
     # Show the recorded object as a translucent ghost (viewer, videos).
     ghost: bool = False
     # --- Skill-chain options (module docstring); the defaults keep the behaviour above. ---
@@ -351,6 +358,8 @@ class ArcticSequenceConfig:
             raise ValueError("grip_deadzone must be in [0, 1)")
         if not 0.0 <= self.random_start_probability <= 1.0:
             raise ValueError("random_start_probability must be in [0, 1]")
+        if self.act_from_grasp is not None and self.act_from_grasp < 0:
+            raise ValueError("act_from_grasp must be nonnegative")
         if self.follow_position >= self.lost_position:
             raise ValueError("follow_position must be below lost_position")
         if self.follow_mode not in ("allowance", "displacement"):
@@ -380,8 +389,12 @@ class ArcticSequenceConfig:
                 raise ValueError("a demo set is recordings of the ketchup bottle: object_name must be 'ketchup'")
             if len(self.active_sides) != 1:
                 raise ValueError("a demo set trains one hand's segments: active_sides must name exactly one hand")
-            if self.start_states is not None or self.horizon_frame is not None or self.random_start_probability > 0:
-                raise ValueError("demo segments are whole episodes: no state bank, horizon or random starts")
+            if self.horizon_frame is not None or self.random_start_probability > 0:
+                raise ValueError("demo segments are whole episodes: no horizon or random starts")
+            if self.start_states is not None and (self.demo_id is None or self.segment is None):
+                # A clip's chain (simulation.demos chain_windows): each skill continues the previous
+                # skill's end states in its own window.
+                raise ValueError("a state bank with a demo set needs one recording and segment (demo_id, segment)")
             if self.segment is not None and self.demo_id is None:
                 raise ValueError("segment needs demo_id (segments are numbered per recording)")
             if not self.segment_kinds or any(kind not in SEGMENT_KINDS for kind in self.segment_kinds):
@@ -429,6 +442,11 @@ class ArcticSequenceEnv(gym.Env):
                 "sequence_path": resolve_project_path(paths.sequence_path), "keypoint_array": paths.keypoint_array,
             }
             start_frame, end_frame = demo.segments[index].start, demo.segments[index].end
+            if config.segment is not None and (config.start_frame, config.end_frame) not in ((None, None), (start_frame, end_frame)):
+                raise ValueError(
+                    f"start_frame/end_frame {config.start_frame}-{config.end_frame} are not segment {index}'s "
+                    f"frames {start_frame}-{end_frame} in {demo_id}"
+                )
             self._demo = (demo_id, index, source)
         else:
             reference = build_reference(config.object_name)
@@ -508,6 +526,14 @@ class ArcticSequenceEnv(gym.Env):
         # Runs of carrying / resting frames: displacement following measures from each one's start.
         self.run_ids = np.concatenate([[0], np.cumsum(np.diff(self.carrying.astype(int)) != 0)])
         self.horizon = self.end_frame
+        # act_from_grasp: the first frame the policy's actions take effect.
+        self.act_frame = self.start_frame
+        if config.act_from_grasp is not None:
+            held = np.zeros(self.end_frame - self.start_frame + 1, dtype=bool)
+            for side in config.active_sides:
+                held |= np.asarray(reference.held[side][self.start_frame : self.end_frame + 1], dtype=bool)
+            if held.any():
+                self.act_frame = max(self.start_frame, self.start_frame + int(np.argmax(held)) - config.act_from_grasp)
         self.set_horizon(config.horizon_frame)
 
     # --- demonstrations ------------------------------------------------------------------
@@ -772,7 +798,10 @@ class ArcticSequenceEnv(gym.Env):
             if state.get("demo") is None:
                 raise ValueError("this snapshot has no recording of the demo set")
             demo_id, index, source = state["demo"]
-            index = int((options or {}).get("segment", index))
+            if self.config.demo_id is not None and demo_id != self.config.demo_id:
+                raise ValueError(f"this snapshot plays {demo_id}, this environment {self.config.demo_id}")
+            # A chain's next skill continues the snapshot in its own window (config.segment).
+            index = int((options or {}).get("segment", index if self.config.segment is None else self.config.segment))
             self._apply_demo(str(demo_id), index, str(source), state.get("bottle"))
             conditions.update(segment=index, segment_kind=self._demos[demo_id].segments[index].kind)
         else:
@@ -941,6 +970,8 @@ class ArcticSequenceEnv(gym.Env):
     def step(self, action: np.ndarray):
         config = self.config
         action = np.clip(np.asarray(action, dtype=np.float64).reshape(self.action_size), -1.0, 1.0)
+        if self.frame < self.act_frame:
+            action = np.zeros(self.action_size)  # the person's approach, replayed (act_from_grasp)
         previous_action = self.action
         self.action = action
         smoothing = config.residual_smoothing

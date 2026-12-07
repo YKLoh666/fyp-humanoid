@@ -3,6 +3,7 @@ environment's demo mode (one segment of one person's recording per episode)."""
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -12,14 +13,24 @@ import numpy as np
 from environment.arctic_sequence_env import ArcticSequenceConfig, ArcticSequenceEnv
 from from_video.clean import fill_gaps, reliable_window
 from from_video.world import cam_to_world, world_to_cam
-from rl.chain import load_chain, skill_config
+from rl.chain import build_envs, close_envs, load_chain, save_bank, skill_config
 from rl.residual_rl_utils import PROJECT_ROOT, load_yaml_config
 from rl.train_general import DEFAULT_CONFIG, chosen_run, side_payload
 from rl.train_grasp import config_from_mapping, warm_start_source
 from simulation.arctic_reference import build_reference
-from simulation.demos import DEMO_SET, SegmentRules, find_segments, load_demo_set
+from simulation.demos import (
+    DEMO_SET,
+    SegmentRules,
+    chain_windows,
+    demo_reference,
+    find_segments,
+    load_demo_set,
+    write_clip,
+)
 
 S01 = "s01_ketchup_grab_01"
+S05 = "s05_ketchup_grab_01"
+S10 = "s10_ketchup_grab_01"
 SEQUENCE = PROJECT_ROOT / "data" / "ketchup_grab_01.npz"
 V2_CHAIN = "configs/bottle_chain_v2_sac.yaml"
 V2_SKILLS = {
@@ -188,6 +199,92 @@ class DemoEnvironmentTest(unittest.TestCase):
                 chosen_run(folder)).relative_to(PROJECT_ROOT).as_posix())
 
 
+@unittest.skipUnless((PROJECT_ROOT / DEMO_SET).is_file(), "needs the demo set: python -m simulation.demos build")
+class ClipChainTest(unittest.TestCase):
+    """A clip as a chain of one-hand skills: its windows (chain_windows), its config (write_clip) and the
+    state banks that carry each skill's end states into the next one's window."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.demos = load_demo_set()
+
+    def reference(self, demo_id: str):
+        if demo_id not in self.demos:
+            self.skipTest(f"needs {demo_id} in the demo set")
+        return demo_reference(self.demos[demo_id])
+
+    def test_windows_follow_one_another_and_change_hands_at_handovers(self) -> None:
+        reference = self.reference(S05)
+        windows = chain_windows(reference, span=(269, 676))
+        self.assertEqual([(w.side, w.kind) for w in windows], [
+            ("left", "pickup"), ("right", "receive"), ("left", "receive"), ("right", "receive"), ("left", "receive"),
+        ])
+        self.assertTrue(reference.resting[windows[0].start])
+        for before, after in zip(windows, windows[1:]):
+            self.assertEqual(before.end, after.start)  # a chain: each starts where the previous ends
+            self.assertNotEqual(before.side, after.side)
+            boundary = after.start  # the giver holds just before the handover, the receiver just after
+            self.assertTrue(reference.held[before.side][boundary - 10 : boundary + 1].any())
+            self.assertTrue(reference.held[after.side][boundary : boundary + 11].any())
+        self.assertGreaterEqual(windows[0].tilt, 170)  # one hand turns it upside down
+        self.assertTrue(reference.resting[windows[-1].end])  # and the last one puts it down
+
+    def test_put_downs_split_carries(self) -> None:
+        """s01 frames 26-244: v2's first carry (31-96), then the left hand's carry with a turn."""
+        windows = chain_windows(self.reference(S01), span=(26, 244))
+        self.assertEqual([(w.side, w.kind, w.start, w.end) for w in windows], [
+            ("right", "carry", 31, 96), ("left", "carry", 96, 244),
+        ])
+        self.assertGreater(windows[1].tilt, 150)
+
+    def test_two_hand_holds_and_spans_starting_mid_carry_are_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "568-621"):  # both hands for 54 frames
+            chain_windows(self.reference(S10), span=(500, 640))
+        with self.assertRaisesRegex(ValueError, "at rest"):
+            chain_windows(self.reference(S05), span=(110, 280))
+
+    def test_the_next_skill_continues_the_previous_ones_end_state(self) -> None:
+        """A clip skill's state bank (demo mode with demo_id and segment) continues a state of the
+        previous skill's window in its own window, exactly as the state itself."""
+        demo = self.demos.get(S10)
+        if demo is None or not all((folder / "done.json").is_file() for folder in V2_SKILLS.values()):
+            self.skipTest("needs s10 in the demo set and the v2 skills")
+        windows = chain_windows(demo_reference(demo), span=(33, 280))
+        with tempfile.TemporaryDirectory() as folder:
+            _, config_path = write_clip(demo, windows, Path(folder), "exact", span=(33, 280))
+            payload, skills = load_chain(config_path)
+            self.assertEqual([(s.segment, s.sides, s.start) for s in skills], [
+                (0, ("right",), 33), (1, ("left",), 112), (2, ("right",), 178),
+            ])
+            self.assertTrue(all(s.init_from and s.init_from.startswith("output/bottle_chain_v2/") for s in skills))
+            bank = Path(folder) / "bank.pkl"
+            envs = build_envs(payload, skills[:2])
+            # (built before the scene takes another bottle; the bank is read at the first reset)
+            banked = ArcticSequenceEnv(skill_config(payload, skills[1], str(bank)), scene=envs[0].scene)
+            try:
+                first, second = envs
+                first.reset(seed=7, options={"bottle": "round_04"})
+                for _ in range(10):
+                    first.step(np.zeros(first.action_size))
+                state = first.get_state()
+                self.assertEqual(state["demo"], (S10, 0, "exact"))
+                save_bank(bank, [state], {70: state}, {})
+                try:
+                    action = np.linspace(-0.2, 0.2, second.action_size)
+                    observation, info = second.reset(options={"state": state})
+                    self.assertEqual((second._demo, second.start_frame, second.end_frame), ((S10, 1, "exact"), 112, 178))
+                    self.assertEqual(info["conditions"]["segment_kind"], "receive")
+                    expected = [observation] + [second.step(action)[0] for _ in range(5)]
+                    observation, _ = banked.reset(seed=70)
+                    self.assertEqual(banked._demo, (S10, 1, "exact"))
+                    replayed = [observation] + [banked.step(action)[0] for _ in range(5)]
+                    np.testing.assert_array_equal(np.asarray(replayed), np.asarray(expected))
+                finally:
+                    banked.close()
+            finally:
+                close_envs(envs)
+
+
 class DemoConfigTest(unittest.TestCase):
     def test_legacy_defaults_and_checks(self) -> None:
         config = ArcticSequenceConfig()
@@ -201,6 +298,9 @@ class DemoConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ArcticSequenceConfig(demos=str(DEMO_SET), active_sides=("right",), hand_sources={"video": 1.0})
         replace(ArcticSequenceConfig(demos=str(DEMO_SET), active_sides=("right",)), hand_source="estimated")
+        with self.assertRaises(ValueError):  # a state bank needs one recording's segment (a clip's skill)
+            ArcticSequenceConfig(demos=str(DEMO_SET), active_sides=("right",), start_states="bank.pkl")
+        ArcticSequenceConfig(demos=str(DEMO_SET), active_sides=("right",), demo_id=S01, segment=0, start_states="bank.pkl")
 
 
 if __name__ == "__main__":

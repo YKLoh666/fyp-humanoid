@@ -2193,6 +2193,101 @@ terms, choices, the chosen checkpoints, both evaluations, and attempt 1's
 training CSVs), unpacked into `output/bottle_chain_v2` and
 `output/bottle_chain_v2_attempt1`.
 
+## Clips: a video as a chain of one-hand skills (2026-12-07)
+
+The v2 skills learned one person's motion (s01's ketchup_grab_01, frames 31-150). A new video
+shows other motions, so its policies are trained on that video. The video is cut into a chain of
+one-hand skills, each warm-started from v2.
+
+### What was tried first: one general policy per hand
+
+The aim was policies that need no training for a new video. They were trained on every person's
+ARCTIC ketchup carries, with exact and video-estimated hands.
+
+The demo set, the environment's demo mode and the general-policy tools are kept for future work:
+- `simulation/demos.py`, `output/demos/demos.json`;
+- `configs/general_carry_sac.yaml`;
+- `rl/train_general.py`, `rl/evaluate_general.py`, `rl/finetune_demo.py`.
+
+Results, all on test seeds 80-99:
+
+| Policy | Episodes | Success |
+|---|---|---|
+| v2 specialists, zero-shot | s01's own segments, exact hands | right 70%, left 80% |
+| v2 specialists, zero-shot | every other person's segments | 0% |
+| v2 specialists, zero-shot | s01 with the estimated hands (wrist a median 6.4 cm off) | 0% |
+| General right policy, 100k-step pilot | other people, and the validation person s07 | 0% |
+| General right policy, 100k-step pilot | s01, exact hands | 74% → 10% (forgot it) |
+
+On the other people, the v2 specialists also lose the bottle sooner than plain replay. The general
+policy was dropped for the deadline (16 Dec).
+
+### Windows (`simulation.demos.chain_windows`)
+
+A clip is a span of one recording that starts with the bottle at rest. It may show:
+- grasping, lifting, carrying and putting down with one hand;
+- turning or tipping the bottle with one hand, up to upside down;
+- handovers in the air.
+
+It may not show two-hand holds or carries.
+
+The bottle's carries are split where it changes hands:
+- **Who has the bottle:** a hand that holds it alone for at least 20 frames. A shorter solo run, a
+  touch or regrasp while the other hand holds, does not change who has it.
+- **A handover:** the boundary sits at the middle of the frames between two hands' stretches.
+- **A put-down:** the boundary is 14 frames after it, or 4 frames before the next hold if that is
+  sooner (as the demo set's segments).
+
+Window kinds:
+
+| Kind | From | To |
+|---|---|---|
+| `carry` | rest | the put-down |
+| `pickup` | rest | a handover |
+| `receive` | a handover | a handover or the put-down |
+
+A turn is a window with a large `tilt`.
+
+Refused, with the frames named:
+- both hands holding for more than 40 frames;
+- a carry that no hand holds alone;
+- a span that starts mid-carry.
+
+Each window is a skill of a chain:
+- **Active hand:** the hand that has the bottle; the other replays the person's.
+- **Warm start:** v2's policy of its hand (skill 1 for the right, skill 2 for the left).
+- **Training:** each skill starts from the previous skills' end states (state banks, `rl/chain.py`),
+  so the handovers are trained across.
+- **Environment:** demo mode fixed on the clip's recording and the window's segment
+  (`demo_id`, `segment`).
+
+```bash
+python -m simulation.demos chain --demo s10_ketchup_grab_01 --span 33 280 --dry-run   # only the windows
+python -m simulation.demos chain --demo s10_ketchup_grab_01 --span 33 280              # estimated hands
+python -m simulation.demos chain --pair data/x.npz data/x.object.npy --span 30 400     # a new recording
+python -m rl.train_chain --config output/clips/<clip>/chain_config.yaml --output-dir output/clips/<clip>/chain
+bash scripts/run_clips.sh output/clips/<clip a> output/clips/<clip b>   # several at once, sharing the CPUs
+```
+
+`chain` writes two files:
+- `<clip>/demos.json`: the recording, with the windows as its segments;
+- `<clip>/chain_config.yaml`: v2's environment, rewards and SAC settings, with 2 runs of 150k steps
+  per skill, checkpoints every 10k, bank seeds 100-299, and the test on the 16 test bottles.
+
+By default each window may have up to 12 frames in which the video estimate lost its hand
+(`--max-unreliable`); `--allow-unreliable` lifts the limit.
+
+The ARCTIC clips (estimated hands, `output/clips/`):
+
+| Clip | Windows | Largest turns | Handovers |
+|---|---|---|---|
+| s10 grab_01 33-280 (test person) | right pickup, left receive (puts down), right carry | 61°, 75° | 1 |
+| s07 grab_01 26-323 | right carry, left pickup, right receive | 74°, 103° | 1 |
+| s05 grab_01 269-676 (test person) | left pickup, then 4 receives | 180°, 125° | 4 |
+
+In the windows with the largest turns, the video estimate loses the hand most often. The 103°,
+141° and 170° windows of s07, s04 and s01 have 1, 4 and 11 interpolated frames.
+
 ## ARCTIC to Dex5 Retargeting
 
 `retargeter/` turns ARCTIC hand-keypoint exports (such as

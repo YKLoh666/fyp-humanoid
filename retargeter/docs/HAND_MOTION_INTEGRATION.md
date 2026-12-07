@@ -44,7 +44,7 @@ python -m from_video clip.mp4 --camera my_phone.json \
 | `bottle/` | the bottle's mesh |
 | `object.npy` | the bottle's pose per frame, derived from the hands |
 | `reference.json` | when each hand holds it, carries it and puts it down |
-| `demos.json` | the clip as a demo set: its one-hand segments, for the general policies and the optional fine-tune |
+| `demos.json`, `chain_config.yaml` | the clip as a chain of one-hand windows (`python -m simulation.demos chain`) and the config that trains it |
 | `preview.mp4` | the input video with the detected joints, next to the robot doing it in MuJoCo |
 | `report.json` | coverage, retargeting fit, and the success rate in physics over 20 seeds (mass, friction, start error) |
 
@@ -52,18 +52,29 @@ python -m from_video clip.mp4 --camera my_phone.json \
 
 1. **Replay** (minutes, no training). The robot repeats the person's motion. The pure replay usually drops the bottle at the first lift, because the retargeted grasp is 1-2 cm looser than the person's.
 2. **Grip rule** (minutes). The same replay, with a squeeze when the fingers touch the bottle.
-3. **General policy** (minutes, no training). Each one-hand segment of the clip (one hand picks the bottle up and carries it, or picks it up before the other hand joins) is played by the general policy of that hand. These policies were trained once on many people's ARCTIC ketchup recordings, with exact and video-estimated hands, on 88 bottles (`configs/general_carry_sac.yaml`, `rl/train_general.py`). Segments of other kinds (handovers, two-handed carries) are replayed. Its success on people it never saw is measured on ARCTIC subjects s05 and s10 (`rl/evaluate_general.py`).
-4. **Optional fine-tune** (about an hour on a rented machine). If level 3 is not good enough on a clip, the general policy is trained further on that clip only (`rl/finetune_demo.py`, warm-started, 100k steps) and compared with level 3 on the same test episodes.
+3. **The clip's own policies** (6-10 hours on a rented machine). The clip is cut into consecutive one-hand windows (`simulation.demos.chain_windows`): in each, one hand has the bottle and the other replays the person's. A window is a handover's receiving side, a pickup, a carry, a turn or a put-down. Each window is a skill of a chain (`rl/train_chain.py`), warm-started from the v2 policy of its hand. Each skill trains from the previous skills' end states, so the handovers are trained across. The chain is tested on the 16 test bottles against levels 1-2 (`rl/evaluate_chain.py --bottles test`).
+
+A general policy was tried before level 3 and dropped (2026-12-07). The policies were trained on many people's recordings so that a new video would need no training (`configs/general_carry_sac.yaml`, `rl/train_general.py`). The v2 policies, which learned s01, carried 0% of the other 6 people's segments. They also carried 0% of s01's own segments with the video-estimated hands, where the wrist is a median 6.4 cm off. After 100k steps, the general policy still succeeded on 0% of the other people's segments, and its success on s01 fell from 74% to 10%. The code stays (`rl/train_general.py`, `rl/evaluate_general.py`, `rl/finetune_demo.py`) for future work.
 
 **The skills the policies are to cover** (decided 2026-12-07):
 
 | Skill | Stage | Data (ARCTIC ketchup, exact hands) |
 |---|---|---|
-| One hand picks the bottle up from the table, carries it and puts it down upright; or picks it up before the other hand joins | general one-hand policies (now) | 25 segments in the grab recordings |
-| One hand holds the bottle while it is turned or tipped up to 180°, as when pouring | one-hand turning (next) | 37 phases (10 grab, 27 use); most start right after a handover, with the bottle in the air |
-| One hand passes the bottle to the other in the air | handover (next) | 48 handovers (13 grab, 35 use) |
+| One hand picks the bottle up from the table, carries it and puts it down upright; or picks it up before the other hand joins | a clip's `carry` and `pickup` windows | 25 segments in the grab recordings |
+| One hand holds the bottle while it is turned or tipped up to 180°, as when pouring | any window (its `tilt`) | 37 phases (10 grab, 27 use); most start right after a handover, with the bottle in the air |
+| One hand passes the bottle to the other in the air | the boundary between two windows; the receiver's is a `receive` window | 48 handovers (13 grab, 35 use) |
 
-Not covered: holding or carrying with both hands, putting down with both hands, opening the cap, squeezing. In a clip, these parts are replayed. Replay usually drops the bottle, so clips for the prototype should show one-hand handling and handovers.
+Not covered: holding or carrying with both hands, putting down with both hands, opening the cap, squeezing. `chain_windows` refuses a clip with a two-hand hold (both hands over 40 frames) or a two-hand carry. Clips for the prototype should therefore show only one-hand handling and handovers.
+
+ARCTIC clips (2026-12-07; `output/clips/`, estimated hands):
+
+| Clip | Windows | Turn | Handovers |
+|---|---|---|---|
+| s10 grab_01 33-280 (test person) | right pickup, left receive (puts down), right carry | 61°, 75° | 1 |
+| s07 grab_01 26-323 | right carry, left pickup, right receive | 74°, 103° | 1 |
+| s05 grab_01 269-676 (test person) | left pickup, then 4 receives | 180°, 125° | 4 |
+
+In the windows with the largest turns, the video estimate loses the hand most often. The 103°, 141° and 170° windows of s07, s04 and s01 have 1, 4 and 11 interpolated frames. A clip window may have up to 12 such frames (`--max-unreliable`).
 
 Before the general policies, every policy learned one demonstration (ketchup_grab_01), and a new video needed its own training run of several hours. On ketchup_grab_01, the v2 chain reaches 59% of full skill 1-2 chains on 16 unseen test bottles.
 
@@ -130,8 +141,8 @@ So for ARCTIC clips, the world frame is already solved. The gaps are the library
 | B6 | The bottle: a known id from `assets/bottles/bottles.json`, or a family and size through `bottles.profile_bottle`, written to the output folder | `from_video/bottle.py` | the generated bottle's size matches what was asked; it stands upright in the scene |
 | B7 | The bottle's track from the hands. Rest pose: `fit_rest_pose`, generalised to any bottle, any frames and the table height (the frames are found as the hand's still contact just before its first lift). In each frame: rigid in the gripping hand's palm frame from grasp onset (2 or more fingertips within 2.5 cm of the surface and the hand moving) until put down (base back at the table, hand opening), then upright on the table; at a handover it follows the hand that keeps gripping. Written as ARCTIC `object.npy` (T, 7). `build_reference` also gets a sequence path and an object config (today it reads the ketchup's) | `from_video/object_track.py`, `simulation/arctic_reference.py` | on ketchup_grab_01 with ground-truth hands, the track's error against ARCTIC's recorded pose while carried is reported, and the hold and carry labels match the recorded ones |
 | B8 | Build the scene from a demo folder: the retargeted hands, the bottle, its rest pose and the table height (today `--object ketchup\|laptop` fixes these) | `simulation/arctic_grab.py` | the replay of a demo folder plays in the viewer and writes a video |
-| B9 | Segments: the clip's one-hand segments by the demo set's rules (`simulation.demos.find_segments`: carry, or pickup before the other hand joins; done for ARCTIC). For a clip: write its `demos.json` (one recording, the estimated hands only) so the general policies and `rl/finetune_demo.py` can play it | `from_video/segments.py` | on ketchup_grab_01 the rules give the hand-picked 31-96 (right carry) and 96-150 (left pickup) (tested) |
-| B10 | The one command: B2-B9, then replay and grip rule over seeds 80-99, `preview.mp4` and `report.json`; `--pack-training` writes a Vast.ai bundle (`scripts/pack_training_bundle.sh`) | `from_video/__main__.py` | it runs end to end on one own clip |
+| B9 | **Done 2026-12-07.** Windows: the clip as consecutive one-hand windows (`simulation.demos.chain_windows`). The clip's `demos.json` and `chain_config.yaml` are written by `python -m simulation.demos chain --pair NPZ OBJECT --span A B` (or `--demo` for a recording of the demo set) | `simulation/demos.py` | s01 26-244 gives v2's 31-96 and then the left hand's carry. s05's windows change hands at every handover. Two-hand holds are refused (tested) |
+| B10 | The one command: B2-B9, then replay and grip rule over seeds 80-99, `preview.mp4` and `report.json`. `--fine-tune` also writes the clip's chain config, and `--pack-training` writes a Vast.ai bundle (`scripts/pack_training_bundle.sh`; train with `scripts/run_clips.sh`) | `from_video/__main__.py` | it runs end to end on one own clip |
 | B11 | Later: a "Robot" tab in hand_motion's Streamlit app (choose the bottle, show `preview.mp4`, download the robot commands) | refactored branch `demo/` | after phase 5 |
 
 ## 5. Phases and checks
@@ -144,7 +155,7 @@ The ARCTIC clip comes first, because it has ground truth for both the hands and 
 | P1 | B2-B5 | run hand_motion `refined` on the ketchup_grab_01 video (654 frames = 21.8 s, so `duration_seconds` ≥ 22), using the cross-subject fold model with s01 held out; then the same evaluation | the gain from refinement over raw WiLoR |
 | P2 | B6-B8 | P1 with the bottle tracked from the hands instead of ARCTIC's pose | the full video-only pipeline on a clip with ground truth |
 | P3 | B9-B10 | 2-3 own clips with the board and a bottle we have a mesh for (a ketchup or mustard bottle) | the prototype on real footage: replay, grip rule, preview video |
-| P4 | none | the general policies on the own clips (level 3), and one fine-tune (level 4) on Vast.ai, on seeds 80-99 | the policy levels on own footage |
+| P4 | none | the clip chains (level 3) on Vast.ai: the ARCTIC clips above, then the own clips; tested on the test bottles, seeds 80-99 | the policy level on ARCTIC (estimated vs exact hands) and on own footage |
 | P5 | B11 | move into `src/retargeter/` on the refactored branch (section 6) | one project |
 
 The results table for P0-P2 is evaluated with `rl/evaluate_chain.py --bottles test` on the 16 test bottles:

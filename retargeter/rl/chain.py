@@ -41,6 +41,9 @@ EPISODE_KEYS = (
     # A demo set (simulation/demos.py): which recording and segment an episode plays.
     "start_frame", "end_frame", "position_noise", "yaw_noise_deg",
     "demos", "demo_split", "demo_split_seeds", "demo_id", "segment", "segment_kinds", "hand_sources", "hand_source",
+    # When the policy's actions start to count (the approach before is replayed): a v2 skill is compared
+    # zero-shot under the same rule as its fine-tune (rl/finetune_demo.py --act-from-grasp).
+    "act_from_grasp",
 )
 
 
@@ -53,6 +56,9 @@ class Skill:
     sides: tuple[str, ...]
     # Warm start: the training runs begin from this run's chosen policy (sac.init_from).
     init_from: str | None = None
+    # A clip's chain (simulation.demos chain_windows): the window is this segment of the demo set's
+    # recording (environment demos / demo_id); start and end are its frames.
+    segment: int | None = None
 
     @property
     def label(self) -> str:
@@ -66,9 +72,9 @@ def parse_skills(payload: Mapping[str, Any]) -> list[Skill]:
         sides = tuple(entry.get("sides", SIDES))
         if not sides or any(side not in SIDES for side in sides):
             raise ValueError(f"skill {index + 1}: sides must be a non-empty subset of {SIDES}")
-        init_from = entry.get("init_from")
+        init_from, segment = entry.get("init_from"), entry.get("segment")
         skill = Skill(index, str(entry["name"]), int(entry["start"]), int(entry["end"]), sides,
-                      str(init_from) if init_from else None)
+                      str(init_from) if init_from else None, None if segment is None else int(segment))
         if skill.end <= skill.start:
             raise ValueError(f"skill {skill.label}: end must be after start")
         if skills and skills[-1].end != skill.start:
@@ -90,6 +96,8 @@ def skill_mapping(payload: Mapping[str, Any], skill: Skill, start_states: str | 
     mapping.update(
         start_frame=skill.start, end_frame=skill.end, active_sides=list(skill.sides), start_states=start_states
     )
+    if skill.segment is not None:
+        mapping["segment"] = skill.segment
     return mapping
 
 
