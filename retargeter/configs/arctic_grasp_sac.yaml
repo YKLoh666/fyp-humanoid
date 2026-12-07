@@ -1,0 +1,79 @@
+# Residual SAC for the first ketchup grasp of ARCTIC ketchup_grab_01 (right hand).
+# The baseline replays the retargeted grasp (retargeter.arctic_to_dex5 --profile power)
+# and never lifts the bottle; the policy adds finger-command and hand-position residuals.
+# Reward v2: the "held" bonus and a doubled rotation penalty make the grasp
+# firmer; v1 (held 0, rotation_drift 1.0, 60k steps) is output/rl/ketchup_grasp_seed_*.
+experiment: ketchup_grasp_held
+
+environment:
+  object_name: ketchup
+  side: right
+  # Approach, grasp (contact near frame 42), carry while the hand rises 16 cm and
+  # tilts (frames 49-70), up to just before the person sets the bottle down.
+  start_frame: 34
+  end_frame: 74
+  carry_rise: 0.03
+  residual_scale: 0.5        # rad on each of the 16 finger commands
+  hand_offset_scale: 0.06    # m, hand shift in its own frame
+  residual_smoothing: 0.5    # per 30 Hz frame
+  min_lift_ratio: 0.7
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  drop_drift: 0.06
+  grip: 0.0                  # the pure replay; the grip rule (0.6) is an evaluation baseline
+  mass_range: [0.15, 0.35]   # kg; the 0.25 kg in simulation/arctic_ketchup.py is assumed
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005      # m, error in the fitted bottle rest pose
+  yaw_noise_deg: 10.0
+  rewards:
+    carry: 1.0
+    follow: 1.0
+    held: 1.0                # per carrying frame held firmly
+    drift: 0.2               # per cm
+    rotation_drift: 2.0      # per rad
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+seeds:
+  train:
+    start: 0
+    end: 79
+  # Episode seeds for choosing a checkpoint (rl.select_grasp_checkpoint), never the test seeds.
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 200000
+  batch_size: 256
+  # Episodes are 40 frames; the success bonus is at most 40 steps away.
+  gamma: 0.98
+  tau: 0.005
+  learning_starts: 2000
+  # Start from the baseline: zero residual, small exploration noise, warm-up
+  # steps from that policy, small initial entropy coefficient.
+  warmup_actions: policy
+  zero_initial_residual: true
+  initial_log_std: -1.5
+  train_freq: 1
+  gradient_steps: 1
+  ent_coef: auto_0.01
+  target_entropy: auto
+  # Success was still rising at 60k steps in v1 and at 100k in v2. The v2 runs
+  # trained to 100k, then continued to 200k with --resume.
+  total_timesteps: 200000
+  checkpoint_frequency: 20000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

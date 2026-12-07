@@ -1,0 +1,130 @@
+# The whole of ARCTIC ketchup_grab_01 (frames 31-653) as a chain of short skills,
+# each its own residual SAC policy (rl/train_chain.py, rl/chain.py).
+#
+# Why a chain: one 38-action policy over all 623 frames never got past the
+# left pickup (frame ~111) in 900k steps, while the short single grasps were
+# learned (first grasp 95%, left pickup 100% on test seeds). Each skill here
+# trains from the real end states of the skills before it (a state bank), so
+# the handoffs are part of training.
+#
+# Settings shared by every skill (environment/arctic_sequence_env.py):
+# - slowed playback where the person's bottle moves faster than 0.5 m/s or
+#   turns faster than 120 deg/s (down to 0.3 of real time, 34 s instead of
+#   20.7 s in all); each step is still 1/30 s of simulated time;
+# - object-relative replay (anchor_hands): each hand's approach is moved to
+#   where the robot's bottle really is;
+# - following as displacement since the current carry or rest began;
+# - a positive tracking reward (rewards below);
+# - a squeeze action per hand (grip_scale, with a dead zone) and the Dex5 URDF finger torque
+#   (0.93 N m): the bottle is turned upside down three times, and a static
+#   test held it at 180 degrees only with the fingers closed to their limits
+#   at that torque;
+# - the slip input (fixed 2026-12-04).
+experiment: ketchup_chain
+
+environment:
+  object_name: ketchup
+  residual_scale: 0.5          # rad on each of the 16 finger commands
+  hand_offset_scale: 0.06      # m, hand shift in its own frame
+  grip_scale: 1.8              # rad added to every flexion joint at full squeeze
+  grip_deadzone: 0.3           # squeeze only above 0.3: exploration noise must not close the fingers
+  residual_smoothing: 0.5      # per step
+  finger_torque_limit: 0.93    # N m, Dex5 URDF
+  follow_position: 0.07
+  lost_position: 0.12
+  lost_rotation_deg: 90.0
+  left_behind_rise: 0.04
+  left_behind_frames: 10
+  upright_tilt_deg: 15.0
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  grip: 0.0                    # the pure replay; the grip rule (0.6) is an evaluation baseline
+  observe_slip: true
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005
+  yaw_noise_deg: 10.0
+  playback_max_speed: 0.5      # m/s
+  playback_max_turn_deg: 120.0 # deg/s
+  playback_min_rate: 0.3
+  anchor_hands: true
+  follow_mode: displacement
+  forward_each_frame: true     # exact state snapshots across skills
+  # v2 (2026-12-05): positive tracking instead of the per-cm / per-rad penalties.
+  # With the penalties (0.2 per cm, 1.0 per rad) a half-lifted bottle scored -25
+  # and one left on the block at once -5, so skill 1 never learned to lift (0%
+  # in 300k steps on 3 seeds, lost at frame ~51). Now every frame still
+  # followed earns 0..2, more the closer, and a longer, higher lift always pays.
+  rewards:
+    follow: 1.0
+    held: 1.0
+    tracking: 2.0
+    position_error: 0.0
+    rotation_error: 0.0
+    milestone: 5.0
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+# Windows (recorded frames) and the hands each skill's policy drives; the
+# others replay. Ends where the person's bottle rests (96, 245, 318, 392, 485,
+# 653) also need the robot's upright on the block; the last also released.
+skills:
+  - {name: first_carry, start: 31, end: 96, sides: [right]}      # grasp, lift, put down
+  - {name: left_pickup, start: 96, end: 150, sides: [left]}       # pickup at 100, lift, start turning
+  - {name: inversion_1, start: 150, end: 200, sides: [right, left]}  # to 169 deg; right joins at 182
+  - {name: regrasp, start: 200, end: 245, sides: [right, left]}   # left regrasps at 207, put down by 231
+  - {name: two_hand_carry, start: 245, end: 318, sides: [right, left]}
+  - {name: carry_tilt, start: 318, end: 392, sides: [right, left]}  # to 67 deg
+  - {name: inversion_2, start: 392, end: 485, sides: [right, left]} # to 137 deg, put down
+  - {name: fast_carry, start: 485, end: 545, sides: [right, left]}  # 117 cm/s, 552 deg/s, 106 deg
+  - {name: put_down, start: 545, end: 653, sides: [right, left]}    # put down, release at 589, withdraw
+
+chain:
+  # Episode seeds whose chain end states start each skill's training episodes,
+  # validation episodes (checkpoint choice) and the final test (rl/evaluate_chain.py).
+  bank_seeds: {start: 100, end: 399}
+  min_bank_states: 10          # stop (and say so) if fewer reach a skill
+  seeds_per_skill: 3
+
+seeds:
+  train:
+    start: 0
+    end: 79
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 300000
+  batch_size: 256
+  # Skills are 63-159 steps long (slowed playback).
+  gamma: 0.99
+  tau: 0.005
+  learning_starts: 2000
+  warmup_actions: policy
+  zero_initial_residual: true
+  initial_log_std: -1.5
+  train_freq: 1
+  # One update per environment step (as the single grasps), over n_envs
+  # environments in parallel.
+  n_envs: 4
+  gradient_steps: 4
+  torch_threads: 2
+  ent_coef: auto_0.01
+  target_entropy: auto
+  total_timesteps: 300000
+  checkpoint_frequency: 20000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

@@ -1,0 +1,118 @@
+# Skills 1-2 of ARCTIC ketchup_grab_01 on many bottles (rl/train_chain.py, simulation/bottles.py):
+# the right hand grasps, lifts, carries and puts down the bottle, then the left hand picks it up.
+#
+#   python -m rl.train_chain --config configs/bottle_chain_sac.yaml --output-dir output/bottle_chain
+#   python -m rl.evaluate_chain --chain-dir output/bottle_chain --bottles test
+#
+# The demonstration is still the person's ketchup motion; each episode carries it out on a bottle
+# of assets/bottles/bottles.json (generated round, oval, square and stretched-ketchup bottles,
+# 15-27 cm tall, 4.5-10 cm across). Training episodes draw from the 60 training bottles;
+# validation seeds (checkpoint choice, and the validation start states of skill 2) from 12 other
+# generated ones; the test from 12 more generated ones, the ARCTIC ketchup and 3 YCB scans.
+#
+# Settings as configs/arctic_chain_sac.yaml (slowed playback, object-relative replay,
+# displacement following, squeeze with a dead zone, 0.93 N m, slip), plus:
+# - the bottle's shape in the observation (observe_shape);
+# - a firmer grip rewarded (v3): held 2 (was 1) and in_hand 1 (new, how still the bottle sits in
+#   the hand). The ketchup chain's skill 1 succeeded 90% but let the bottle turn 34-60 degrees in
+#   a two-finger pinch (held 0.17-0.57). Every per-frame term stays >= 0 (see the chain's v2 note).
+# - 500k steps per run (a family of shapes instead of one bottle).
+experiment: bottle_chain
+
+environment:
+  object_name: ketchup
+  residual_scale: 0.5
+  hand_offset_scale: 0.06
+  grip_scale: 1.8
+  grip_deadzone: 0.3
+  residual_smoothing: 0.5
+  finger_torque_limit: 0.93
+  follow_position: 0.07
+  lost_position: 0.12
+  lost_rotation_deg: 90.0
+  left_behind_rise: 0.04
+  left_behind_frames: 10
+  upright_tilt_deg: 15.0
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  grip: 0.0
+  observe_slip: true
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005
+  yaw_noise_deg: 10.0
+  playback_max_speed: 0.5
+  playback_max_turn_deg: 120.0
+  playback_min_rate: 0.3
+  anchor_hands: true
+  follow_mode: displacement
+  forward_each_frame: true
+  bottles: assets/bottles/bottles.json
+  bottle_split: train
+  bottle_split_seeds: {validation: [60, 79], test: [80, 99]}
+  observe_shape: true
+  rewards:
+    follow: 1.0
+    held: 2.0
+    tracking: 2.0
+    in_hand: 1.0
+    position_error: 0.0
+    rotation_error: 0.0
+    milestone: 5.0
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+skills:
+  - {name: first_carry, start: 31, end: 96, sides: [right]}  # grasp, lift, carry, put down upright
+  - {name: left_pickup, start: 96, end: 150, sides: [left]}  # pickup at 100, lift, start turning
+
+chain:
+  bank_seeds: {start: 100, end: 399}
+  min_bank_states: 10
+  seeds_per_skill: 3
+  # At the end (rl.train_chain): every test bottle on every test seed (rl.evaluate_chain --bottles),
+  # with the ketchup-only first skill of the ketchup chain to compare, if it is there.
+  evaluate_bottles: test
+  specialist: output/chain/skill_1_first_carry/seed_0
+
+seeds:
+  # Training environments are seeded from the run seed (0-2, then + steps on resume): training bottles.
+  train:
+    start: 0
+    end: 59
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 300000
+  batch_size: 256
+  gamma: 0.99
+  tau: 0.005
+  learning_starts: 2000
+  warmup_actions: policy
+  zero_initial_residual: true
+  initial_log_std: -1.5
+  train_freq: 1
+  # One update per environment step; run with --n-envs 5 (gradient steps follow) on the remote.
+  n_envs: 4
+  gradient_steps: 4
+  torch_threads: 2
+  ent_coef: auto_0.01
+  target_entropy: auto
+  total_timesteps: 500000
+  checkpoint_frequency: 20000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

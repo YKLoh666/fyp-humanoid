@@ -1,9 +1,0 @@
-parameter,lower,upper,trials,successes,failures,success_rate,failure_reasons
-friction,0.5,0.7,2,0,2,0.0,"{""EXCESSIVE_CONTACT_PENETRATION"": 1, ""GRASP_LOST_DURING_LIFT"": 1}"
-friction,0.7,0.9,0,0,0,,{}
-friction,0.9,1.1,2,0,2,0.0,"{""EXCESSIVE_CONTACT_PENETRATION"": 1, ""LIFT_THRESHOLD_NOT_REACHED"": 1}"
-friction,1.1,1.2,1,0,1,0.0,"{""GRASP_LOST_DURING_LIFT"": 1}"
-mass,0.05,0.0625,0,0,0,,{}
-mass,0.0625,0.075,2,0,2,0.0,"{""EXCESSIVE_CONTACT_PENETRATION"": 1, ""GRASP_LOST_DURING_LIFT"": 1}"
-mass,0.075,0.0875,1,0,1,0.0,"{""GRASP_LOST_DURING_LIFT"": 1}"
-mass,0.0875,0.1,2,0,2,0.0,"{""EXCESSIVE_CONTACT_PENETRATION"": 1, ""LIFT_THRESHOLD_NOT_REACHED"": 1}"

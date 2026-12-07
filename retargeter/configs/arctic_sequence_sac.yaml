@@ -1,0 +1,101 @@
+# Residual SAC over the whole of ARCTIC ketchup_grab_01 with both hands: carry the
+# bottle until the person's final release and withdraw, judged against ARCTIC's
+# recorded bottle pose (data/ketchup/ketchup_grab_01.object.npy). See
+# environment/arctic_sequence_env.py for the task and the calibration of the limits.
+task: sequence
+experiment: ketchup_sequence
+
+environment:
+  object_name: ketchup
+  lead_frames: 10            # start 10 frames before the first contact (frame 41)
+  residual_scale: 0.5        # rad on each of the 16 finger commands, per hand
+  hand_offset_scale: 0.06    # m, hand shift in its own frame, per hand
+  residual_smoothing: 0.5    # per 30 Hz frame
+  # Following: within 7 cm of the person's bottle (moved by the gripping hand's
+  # shift); trained single-grasp carries stay within 4.5-6 cm. Lost beyond 12 cm,
+  # beyond 90 degrees, off the block, or left on the block 10 frames after the
+  # person lifted theirs 4 cm.
+  follow_position: 0.07
+  lost_position: 0.12
+  lost_rotation_deg: 90.0
+  left_behind_rise: 0.04
+  left_behind_frames: 10
+  upright_tilt_deg: 15.0
+  max_drift: 0.03            # held firmly: in-hand drift within 3 cm and 25 degrees
+  max_rotation_drift_deg: 25.0
+  grip: 0.0                  # the pure replay; the grip rule is an evaluation baseline
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005
+  yaw_noise_deg: 10.0
+  # Curriculum starts at a later untouched rest (frames 93, 497) when inside the horizon.
+  # 0.3 for the first 350k steps; 0.5 after the resume, as stage 0 was learned and the
+  # left hand's pickup at frame 100 needs the practice.
+  random_start_probability: 0.5
+  rewards:
+    follow: 1.0
+    held: 1.0
+    position_error: 0.2      # per cm
+    rotation_error: 1.0      # per rad
+    milestone: 5.0           # end of each of the person's carries, still following
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+# Episodes end at the rest after each carry (frames 91, 239, 318, 392, 483) and
+# finally at 653; the next stage starts once 60% of the last 50 episodes from the
+# start succeed up to the current one.
+# From 550k steps: no stage longer than 35 frames. Stage 1 (91-239: the left hand's
+# fast pickup, then the bottle turned upside down) stayed at 0% for 400k steps with
+# its only end at 239; it now ends first at 121, after the pickup, then 150, 180, 209.
+curriculum:
+  enabled: true
+  stage_success: 0.6
+  window: 50
+  max_stage_frames: 35
+
+reward_log_frequency: 20
+
+seeds:
+  train:
+    start: 0
+    end: 79
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 300000
+  batch_size: 256
+  # 30 Hz frames: 0.99 looks about 3 s ahead, enough to prepare a handover or a put-down.
+  gamma: 0.99
+  tau: 0.005
+  learning_starts: 4000
+  warmup_actions: policy
+  zero_initial_residual: true
+  initial_log_std: -1.5
+  train_freq: 1
+  gradient_steps: 1
+  ent_coef: auto_0.01
+  target_entropy: auto
+  total_timesteps: 1000000
+  checkpoint_frequency: 50000
+  seed: 0
+  # One environment per run: each process holds torch, MuJoCo and the two-hand
+  # scene (about 1.4 GB), so 3 seeds x 4 subprocess environments exceeded the PC's
+  # memory. The buffer stores each observation once.
+  n_envs: 1
+  optimize_memory_usage: true
+  torch_threads: 2
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

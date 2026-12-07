@@ -1,0 +1,126 @@
+# Bottle chain v2: skills 1-2 of ARCTIC ketchup_grab_01 on many bottles, fine-tuned for a firmer grip
+# and an upright put-down (rl/train_chain.py; see configs/bottle_chain_sac.yaml for the bottles).
+#
+#   python -m rl.train_chain --config configs/bottle_chain_v2_sac.yaml --output-dir output/bottle_chain_v2
+#
+# What the first bottle chain (output/bottle_chain, 2026-12-05) left to fix:
+# - the grip: on its successful carries the bottle slid a median 5.9 cm and turned 20 degrees in the
+#   hand (held 0.17). 78% of carried frames were beyond max_drift or max_rotation_drift_deg, where
+#   the linear in_hand reward pays nothing, so nothing pointed towards a firmer grip.
+# - the put-down: 81 of its 119 failed first carries reached frame 96 but were not upright on the
+#   block (tilted past 15 degrees, or still held just above it).
+# Changes (v4 rewards), everything else as the first bottle chain:
+# - firmness: exp: in_hand pays exp(-drift / 6 cm - turn / 50 deg), at any amount of slide or turn;
+#   in_hand 2 (was 1).
+# - put_down 2 (new): each frame the person's bottle rests after their carry (frames 78-96 in skill 1),
+#   exp(-tilt / 15 deg) if the robot's bottle stands on the block.
+# - Warm start: each skill's 3 runs begin from the first chain's chosen policy (init_from), with its
+#   observation normalisation; the actor waits 20k steps (actor_learning_starts) while the critics
+#   learn the new rewards, then learns at 0.2 of the rate (actor_learning_rate_scale), and the
+#   entropy coefficient stays at the source's (entropy_learning_rate_scale 0). 300k steps per run
+#   (from scratch, skill 1 took 500k and only 1 of 3 seeds learned it).
+#   The first attempt (2026-12-05 06:27 UTC) had neither: during the 20k-step pause the automatic
+#   entropy tuning walked the coefficient from 0.0135 to 0.0001; the released actor collapsed (training
+#   success 60% -> 10-17%, lost 62-65%) and was still relearning at 110k (38-55%), grip unchanged.
+# - The final test also replays the first chain (compare), on the same bottles and seeds.
+experiment: bottle_chain_v2
+
+environment:
+  object_name: ketchup
+  residual_scale: 0.5
+  hand_offset_scale: 0.06
+  grip_scale: 1.8
+  grip_deadzone: 0.3
+  residual_smoothing: 0.5
+  finger_torque_limit: 0.93
+  follow_position: 0.07
+  lost_position: 0.12
+  lost_rotation_deg: 90.0
+  left_behind_rise: 0.04
+  left_behind_frames: 10
+  upright_tilt_deg: 15.0
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  firmness: exp
+  grip: 0.0
+  observe_slip: true
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005
+  yaw_noise_deg: 10.0
+  playback_max_speed: 0.5
+  playback_max_turn_deg: 120.0
+  playback_min_rate: 0.3
+  anchor_hands: true
+  follow_mode: displacement
+  forward_each_frame: true
+  bottles: assets/bottles/bottles.json
+  bottle_split: train
+  bottle_split_seeds: {validation: [60, 79], test: [80, 99]}
+  observe_shape: true
+  rewards:
+    follow: 1.0
+    held: 2.0
+    tracking: 2.0
+    in_hand: 2.0
+    put_down: 2.0
+    position_error: 0.0
+    rotation_error: 0.0
+    milestone: 5.0
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+skills:
+  - {name: first_carry, start: 31, end: 96, sides: [right], init_from: output/bottle_chain/skill_1_first_carry/seed_2}
+  - {name: left_pickup, start: 96, end: 150, sides: [left], init_from: output/bottle_chain/skill_2_left_pickup/seed_2}
+
+chain:
+  bank_seeds: {start: 100, end: 399}
+  min_bank_states: 10
+  seeds_per_skill: 3
+  evaluate_bottles: test
+  specialist: output/chain/skill_1_first_carry/seed_0
+  compare: output/bottle_chain
+
+seeds:
+  train:
+    start: 0
+    end: 59
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 300000
+  batch_size: 256
+  gamma: 0.99
+  tau: 0.005
+  learning_starts: 2000
+  # The first steps act with the loaded policy, not uniform noise; the actor then waits for the critics.
+  warmup_actions: policy
+  actor_learning_starts: 20000
+  actor_learning_rate_scale: 0.2
+  entropy_learning_rate_scale: 0.0
+  train_freq: 1
+  # One update per environment step. 5 environments per run: checkpoint_frequency must be a multiple.
+  n_envs: 5
+  gradient_steps: 5
+  torch_threads: 2
+  ent_coef: auto_0.01
+  target_entropy: auto
+  total_timesteps: 300000
+  checkpoint_frequency: 20000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

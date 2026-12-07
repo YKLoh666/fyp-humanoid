@@ -1,0 +1,86 @@
+# Residual SAC for the second ketchup grasp of ARCTIC ketchup_grab_01: the left
+# hand picks the bottle up where the right hand put it down (frame 100).
+# The same task and reward as configs/arctic_grasp_sac.yaml (the first grasp,
+# right hand), with the left hand. In the whole-sequence task (configs/
+# arctic_sequence_sac.yaml) no policy learned this pickup in 550k steps.
+#
+# The person lifts the bottle at about 40-60 cm/s (frames 104-120, 22 cm, 46 deg
+# of tilt) and sets it down again at about frame 135. Before training, a grid of
+# 500 constant left-hand actions carried it on 1 (shift (-6, -3, -6) cm in the
+# hand frame, fingers closed 0.5 rad from frame 93); that action works on 2 of 8
+# episode seeds.
+experiment: ketchup_left_pickup
+
+environment:
+  object_name: ketchup
+  side: left
+  # Approach (the right hand has let go at frame 91), grasp (contact near frame
+  # 100), carry while the hand rises 18 cm (frames 107-130), up to just before
+  # the person sets the bottle down.
+  start_frame: 93
+  end_frame: 130
+  # The bottle starts where the person left it (ARCTIC's recorded pose at frame
+  # 93), and the right hand replays its retargeted motion, as in the sequence.
+  recorded_object: true
+  replay_other_hand: true
+  carry_rise: 0.03
+  residual_scale: 0.5        # rad on each of the 16 finger commands
+  hand_offset_scale: 0.06    # m, hand shift in its own frame
+  residual_smoothing: 0.5    # per 30 Hz frame
+  min_lift_ratio: 0.7
+  max_drift: 0.03
+  max_rotation_drift_deg: 25.0
+  drop_drift: 0.06
+  grip: 0.0                  # the pure replay; the grip rule (0.6) is an evaluation baseline
+  mass_range: [0.15, 0.35]
+  friction_range: [0.8, 1.4]
+  position_noise: 0.005      # m, error in the start pose
+  yaw_noise_deg: 10.0
+  rewards:
+    carry: 1.0
+    follow: 1.0
+    held: 1.0
+    drift: 0.2
+    rotation_drift: 2.0
+    contact: 0.1
+    action: 0.02
+    action_change: 0.05
+    success: 20.0
+    lost: 10.0
+
+seeds:
+  train:
+    start: 0
+    end: 79
+  validation:
+    start: 60
+    end: 79
+  test:
+    start: 80
+    end: 99
+
+sac:
+  algorithm: SAC
+  learning_rate: 0.0003
+  buffer_size: 200000
+  batch_size: 256
+  # Episodes are 37 frames.
+  gamma: 0.98
+  tau: 0.005
+  learning_starts: 2000
+  warmup_actions: policy
+  zero_initial_residual: true
+  initial_log_std: -1.5
+  train_freq: 1
+  gradient_steps: 1
+  ent_coef: auto_0.01
+  target_entropy: auto
+  # As the first grasp (v2), which reached 95% test success by 200k.
+  total_timesteps: 200000
+  checkpoint_frequency: 20000
+  seed: 0
+  normalize_observations: true
+  normalize_rewards: false
+  device: cpu
+  policy: MlpPolicy
+  policy_net_arch: [256, 256]

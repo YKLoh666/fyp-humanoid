@@ -1,0 +1,22 @@
+Unitree H2 wrist meshes (roll, pitch, yaw links), right (R/) and left (L/)
+
+Source:    branch origin/robosuite, commit a77d28a "Combine H2 and Dex5-1 into one humanoid"
+Paths:     assets/h2_description/meshes/{right,left}_wrist_{roll,pitch,yaw}_link.stl
+Chain:     assets/h2_description/H2.urdf lines 855-935 (right) and 641-746 (left)
+Git blobs: R/meshes/right_wrist_roll_link.stl   985d3124d9662cf8976421c5af4118d3573cd464  (206584 bytes)
+           R/meshes/right_wrist_pitch_link.stl  c172a1f32f1be2af3bbb7b5912599a3660f92b2f  (35084 bytes)
+           R/meshes/right_wrist_yaw_link.stl    461a185d081e02957414ee98a405c31598cd68e9  (147284 bytes)
+           L/meshes/left_wrist_roll_link.stl    7e12a13a5ff0d5f477c9802f72fb8b8b79d8fd16  (206684 bytes)
+           L/meshes/left_wrist_pitch_link.stl   cc0184ad10e055cec7f3068c7320daa725a6ebae  (35084 bytes)
+           L/meshes/left_wrist_yaw_link.stl     de23f43724abb10ba57ed063979dd00485d7d93c  (147984 bytes)
+
+Copied byte for byte with `git show <commit>:<path> > <file>` (Git Bash; a
+PowerShell 5.1 redirect re-encodes binary output) and checked with
+`git hash-object`.
+
+The kinematic chain, inertials and the Dex5 mount live in retargeter/h2_wrist.py.
+The branch's own Dex5 mount (right_dex5_mount_joint, rpy -pi/2 0 0) is not used:
+it points the fingers along wrist -z instead of along the forearm.
+
+Licence: these files come from Unitree's H2 robot description. Check Unitree's
+licence terms before redistributing them outside this project.

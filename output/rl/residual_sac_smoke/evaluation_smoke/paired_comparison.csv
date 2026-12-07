@@ -1,3 +1,0 @@
-evaluation_seed,same_q_ref,same_friction,same_mass,baseline_success,residual_rl_success,baseline_reward,residual_rl_reward,reward_delta,baseline_failure_reason,residual_rl_failure_reason
-80,True,True,True,False,False,-52.15634640261528,-39.79072085949474,12.365625543120537,GRASP_NOT_ESTABLISHED,GRASP_LOST_DURING_LIFT
-81,True,True,True,False,False,-52.15634640261528,-39.79072085949474,12.365625543120537,GRASP_NOT_ESTABLISHED,GRASP_LOST_DURING_LIFT
