@@ -181,7 +181,11 @@ def run_study(args, parser):
             parser.error(f"{method} requires {checkpoints[method]}")
 
     if any(m in methods for m in ("orientation_refined", "wrist_refined", "refined")):
-        policy = verify_policy(args.neural_dir / "policy.json")
+        policy = verify_policy(
+            args.neural_dir / "policy.json",
+            runtime_only=True,
+            parameters_path=parameters,
+        )
         if args.split == "test" and policy["test_subject"] != "s06":
             parser.error("pipeline has a different held-out subject")
     source = args.sequences

@@ -152,9 +152,7 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
     if learned.intersection(requested):
         if policy is None or parameters is None or not policy.is_file() or not parameters.is_file():
             raise FileNotFoundError("Learned refinement requires existing policy and parameter files")
-        frozen = verify_policy(policy)
-        if str(parameters.resolve()) not in frozen["sha256"]:
-            raise ValueError("Parameters must be the file bound to this frozen model policy")
+        verify_policy(policy, runtime_only=True, parameters_path=parameters)
     if "calibrated" in requested and (
         parameters is None or not (parameters.parent / "calibration.json").is_file()
     ):
