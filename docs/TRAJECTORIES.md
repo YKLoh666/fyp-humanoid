@@ -59,7 +59,7 @@ Let `T` count source frames. The product uses metres and camera axes with **x ri
 | `camera_to_world` | `T × 4 × 4` | Optional camera pose in tracker world, OpenCV camera axes |
 | `camera_valid`, `valid_world` | `T`, `T × 2` | Optional pose coverage and world-output validity |
 
-Indices are wrist 0, thumb 1–4, index 5–8, middle 9–12, ring 13–16 and little finger 17–20. The fingertip indices are `4, 8, 12, 16, 20`. The last three numerical arrays containing MANO parameters are present for `shape`, `articulation`, `stabilized`, `calibrated`, `orientation_refined`, `wrist_refined` and `refined`. The other methods export joints and masks. Earlier exports use the same numeric layout and masks and may omit the schema, frame-rate, joint-order and axes metadata fields.
+Indices are wrist 0, thumb 1–4, index 5–8, middle 9–12, ring 13–16 and little finger 17–20. The fingertip indices are `4, 8, 12, 16, 20`. The last three numerical arrays containing MANO parameters are present for `shape`, `articulation`, `structured_init`, `const_rot_control`, `orientation_refined`, `wrist_refined` and `refined`. The other methods export joints and masks. Earlier exports use the same numeric layout and masks and may omit the schema, frame-rate, joint-order and axes metadata fields.
 
 Unsupported refined joints, wrists and parameters are NaN. Raw coordinates and confidence retain their estimator values. Interior gaps of up to ten frames are eligible for interpolation. Leading, trailing and longer gaps remain unsupported. Never convert unsupported values into zero pose targets. For bimanual operations, intersect the two hand masks and split the result into contiguous spans.
 

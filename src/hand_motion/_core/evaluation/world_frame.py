@@ -9,11 +9,12 @@ import numpy as np
 from hand_motion._core.geometry import cam_to_world
 
 
-def to_world(points_camera, cam_R, cam_T, left=False):
-    """Transform (T,J,3) camera points with paired ARCTIC extrinsics."""
+def to_world(points_camera, cam_R, cam_T):
+    """Transform (T,J,3) camera points with paired ARCTIC extrinsics.
+
+    Recording joints are in real camera coordinates for both hands. Do not mirror.
+    """
     points = np.asarray(points_camera, dtype=float).copy()
-    if left:
-        points[..., 0] *= -1
     return cam_to_world(points, np.asarray(cam_R), np.asarray(cam_T), "w2c")
 
 

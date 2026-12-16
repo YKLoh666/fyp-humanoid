@@ -338,7 +338,7 @@ def compare_recording(recording, configs, methods, checkpoints, destination):
             for i in range(len(SIDES))
         ]
         sources[method] = {side: outputs[i]["joints"] for i, side in enumerate(SIDES)}
-        if method == "stabilized" or status_outputs is None:
+        if method == "structured_init" or status_outputs is None:
             status_outputs = outputs
     status = [
         " | ".join(

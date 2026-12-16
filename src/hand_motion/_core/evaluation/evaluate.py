@@ -123,7 +123,7 @@ def summarize_outputs(recordings, configs, destination, methods=METHODS, checkpo
         ("coverage_summary", total),
     ]:
         table.to_csv(destination / f"{name}.csv", index=name == "coverage_summary")
-    paired_intervals(records, "stabilized" if "stabilized" in methods else methods[0]).to_csv(
+    paired_intervals(records, "structured_init" if "structured_init" in methods else methods[0]).to_csv(
         destination / "paired.csv", index=False
     )
     (destination / "evaluation.json").write_text(

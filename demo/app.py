@@ -1,6 +1,8 @@
 """Dataset and recorded-footage demo. Run with python -m streamlit run demo/app.py."""
 
 import json
+import hashlib
+import io
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,7 +13,9 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from calibration_ui import render_calibration
-from views import metric_plot, pose_sequence_html, pose_sequence_plot, trajectory_plot
+from mano_mesh import add_mesh, load_mesh
+from views import (both_hands_camera_figure, diagnostic_figures, disentangled_stage_html,
+                   metric_plot, trajectory_plot, wrist_pinned_figure)
 
 from hand_motion._core.demo.camera_track import convention_check, load_camera_track
 from hand_motion._core.demo.demonstration import (
@@ -20,12 +24,9 @@ from hand_motion._core.demo.demonstration import (
     METRICS,
     attach_reference,
     compare_metrics,
-    draw_projection,
     load_run,
     prepare_dataset,
-    read_frame,
     render_video,
-    rgb_color,
 )
 from hand_motion._core.demo.state import DESCRIPTIONS, footage_signature, projection_key
 from hand_motion._core.demo.video import process_video
@@ -33,19 +34,41 @@ from hand_motion._core.demo.video import process_video
 ERRORS = (ValueError, TypeError, RuntimeError, OSError, KeyError, subprocess.SubprocessError, cv2.error)
 
 
+@st.cache_data(show_spinner=False)
+def _cached_run(run_path, revision):
+    """Cache loaded arrays by run/export revision so frame interactions stay lightweight."""
+    return load_run(Path(run_path))
+
+
+def _run_revision(run):
+    run = Path(run)
+    paths = [run / "run.json", run / "reference.npz"]
+    try:
+        metadata = json.loads((run / "run.json").read_text())
+        paths += [Path(path) for path in metadata.get("exports", {}).values()]
+    except (OSError, ValueError):
+        pass
+    return tuple((str(path), path.stat().st_mtime_ns if path.exists() else -1) for path in paths)
+
+
 def dataset_input():
     files = sorted(Path("work/seqs").glob("s*/*.npz"))
     if not files:
-        st.sidebar.info("No dataset recordings found in work/seqs.")
+        st.info("No dataset recordings found in work/seqs.")
         return None
     subjects = sorted({p.parent.name for p in files})
-    with st.sidebar:
-        subject = st.selectbox("Subject", subjects, index=subjects.index("s06") if "s06" in subjects else 0)
+    with st.container(border=True):
+        preset = st.session_state.get("benchmark_recording")
+        preset_subject = preset.split("/")[0] if preset else None
+        subject = st.selectbox("Subject", subjects, index=subjects.index(preset_subject) if preset_subject in subjects else (subjects.index("s06") if "s06" in subjects else 0))
         recordings = [p for p in files if p.parent.name == subject]
-        path = st.selectbox("Recording", recordings, format_func=lambda p: p.stem)
+        preset_stem = preset.split("/")[-1] if preset and preset_subject == subject else None
+        default_recording = next((i for i, p in enumerate(recordings) if p.stem == preset_stem), 0)
+        path = st.selectbox("Recording", recordings, index=default_recording, format_func=lambda p: p.stem)
         st.caption("Uses this subject's held-out fold model and full recording. "
                    "RGB frames and ground truth come from the paired dataset.")
         load = st.button("Load dataset recording", type="primary")
+        load = load or st.session_state.pop("benchmark_autoload", False)
     key = f"{subject}/{path.stem}"
     if load:
         bar = st.progress(0., "Loading dataset recording")
@@ -66,7 +89,7 @@ def dataset_input():
 
 
 def footage_input():
-    with st.sidebar:
+    with st.container(border=True):
         upload = st.file_uploader("Choose a video", type=["mp4", "mov", "mkv", "avi"])
         seconds = st.slider("Process the first (seconds)", 2, 60, 10)
         with st.expander("Camera settings"):
@@ -246,8 +269,7 @@ def show_study(selected):
 
 
 def show_result(run):
-    metadata, tracks, reference = load_run(run)
-    world_available = bool(metadata.get("camera_pose_available") and "joints_world" in next(iter(tracks.values())))
+    metadata, tracks, reference = _cached_run(str(run), _run_revision(run))
     st.subheader(metadata.get("source_name", "Recording"))
     st.caption(f"{metadata.get('model_label', 'Deployment model')} · "
                f"{metadata['frames'] / 30:.1f} seconds · camera coordinates")
@@ -262,147 +284,329 @@ def show_result(run):
         st.caption("Camera settings are approximate. Absolute depth and placement are approximate.")
     usable = tracks["raw"]["valid"].any(axis=1)
     first_usable = int(np.flatnonzero(usable)[0]) if usable.any() else 0
-    available = [m for m in METHODS if m in tracks]
+    available = [m for m in LABELS if m != "gt" and m in tracks]
     key = f"methods_{run.name}"
     if key not in st.session_state:
-        st.session_state[key] = [m for m in ("raw", "stabilized", "refined") if m in available]
-    with st.sidebar:
-        st.subheader("Comparison methods")
+        st.session_state[key] = [m for m in ("raw", "structured_init", "refined") if m in available]
+    provenance = st.columns([4, 1])
+    model_label = metadata.get("model_label", "Deployment model")
+    provenance[0].markdown(f"`{model_label} · Policy status: verified at inference`" if metadata.get("policy") else
+                           f"`{model_label} · Reference-free trajectory` ")
+    with provenance[1].popover("Provenance"):
+        st.write("**Model route**", model_label)
+        policy_path = Path(metadata["policy"]) if metadata.get("policy") else None
+        st.write("**Policy**", str(policy_path) if policy_path else "No dataset policy")
+        if policy_path and policy_path.is_file():
+            policy = json.loads(policy_path.read_text())
+            st.write("**Policy file SHA-256**", hashlib.sha256(policy_path.read_bytes()).hexdigest())
+            st.write("**Recorded weights**", "SHA-256 manifest present" if policy.get("sha256") else "No manifest")
+            stages = policy.get("stages", {})
+            if stages:
+                st.write("**Selected epochs**", " · ".join(f"{name}: {info.get('epoch', '—')}" for name, info in stages.items()))
+        st.write("**Ground truth**", "Attached" if reference is not None else "Not supplied")
+        fallback = bool(metadata.get("wrist_fallback", False))
+        st.write("**Wrist stage**", "Initializer fallback" if fallback else "Trained refinement" if "wrist_refined" in tracks or "refined" in tracks else "Initializer")
+        st.caption("Fold assignment is resolved from the recording's held-out split before inference.")
+
+    with st.expander("Compare all methods and diagnostics"):
+        st.caption("Start with the three principal stages. Additional smoothing and control variants are available here.")
         all_button, core_button = st.columns(2)
-        if all_button.button("All methods"):
+        if all_button.button("Select all available methods"):
             st.session_state[key] = available
-        if core_button.button("Core methods"):
-            st.session_state[key] = [m for m in ("raw", "stabilized", "refined") if m in available]
+        if core_button.button("Reset to three principal methods"):
+            st.session_state[key] = [m for m in ("raw", "structured_init", "refined") if m in available]
         selected = st.multiselect("Visible methods", available, format_func=LABELS.get, key=key)
-        hand = st.radio("Hands", ["Both", "Left", "Right"], horizontal=True)
-        show_gt = st.checkbox("Show ground truth", value=reference is not None, disabled=reference is None,
-                              key=f"gt_{run.name}_{reference is not None}")
-        coordinate_frame = st.radio("Frame", ["Camera", "World"], horizontal=True,
-                                    disabled=not world_available, key=f"frame_mode_{run.name}")
     if not selected:
-        st.info("Select at least one comparison method.")
-        return
-    sides = (0, 1) if hand == "Both" else (0,) if hand == "Left" else (1,)
+        selected = ["raw"] if "raw" in available else available[:1]
+    sides = (0, 1)
     visible = {m: tracks[m] for m in selected}
-    visible_gt = reference if show_gt else None
-    if world_available and coordinate_frame == "World":
-        visible = {m: {**tracks[m], "joints_camera": tracks[m]["joints_world"]} for m in selected}
-        if visible_gt is not None:
-            pose = next(iter(tracks.values()))["camera_to_world"]
-            reference_joints = visible_gt["joints_camera"]
-            world_reference = np.full_like(reference_joints, np.nan, dtype=float)
-            pose_valid = np.isfinite(pose).all((1, 2))
-            for side in range(2):
-                world_reference[pose_valid, side] = (
-                    np.einsum("nij,nkj->nki", pose[pose_valid, :3, :3],
-                              reference_joints[pose_valid, side])
-                    + pose[pose_valid, None, :3, 3]
-                )
-            visible_gt = {**visible_gt, "joints_camera": world_reference}
-        st.caption("World frame uses the phone's own tracking. Its accuracy is not verified.")
-    inspect, trajectory, metrics, study, downloads = st.tabs(
-        ["Video & 3D", "Trajectories", "Clip metrics", "Study results", "Export"])
-    with inspect:
-        st.write("**Projected-video playback**")
-        method = st.selectbox("Video method", selected, index=len(selected) - 1, format_func=LABELS.get)
-        comparison = st.selectbox("Compare video with", [None, *[m for m in selected if m != method]],
-                                  index=1 if len(selected) > 1 else 0,
-                                  format_func=lambda m: LABELS.get(m, "Single panel"))
-        duration = metadata["frames"] / 30
-        start_seconds = min(round(first_usable / 30, 1), duration)
-        seconds = st.slider("Video range (seconds)", 0., duration,
-                            (start_seconds, min(duration, start_seconds + 10)), step=.1, format="%.1f s")
-        interval = (min(metadata["frames"], round(seconds[0] * 30)),
-                    min(metadata["frames"], round(seconds[1] * 30)))
-        video_methods = [comparison, method] if comparison else [method]
-        identity = f"{run}:{projection_key(run, video_methods, show_gt, *interval, sides)}"
-        if st.button("Render projected video", type="primary", disabled=interval[0] == interval[1]):
-            bar = st.progress(0., "Rendering projected video")
-            try:
-                video = render_video(run, tracks, video_methods, show_gt, *interval,
-                                     progress=lambda f, text: bar.progress(f, text), sides=sides)
-                st.session_state["projection_video"] = (identity, str(video))
-            except ERRORS as error:
-                st.error(f"Video rendering failed. {error}")
-            finally:
-                bar.empty()
-        rendered = st.session_state.get("projection_video")
-        if rendered and rendered[0] == identity:
-            st.video(rendered[1])
-            st.download_button("Download projected video", Path(rendered[1]).read_bytes(),
-                               file_name="joint_projection.mp4", mime="video/mp4")
-        elif rendered:
-            st.caption("The video settings or reference changed. Render again to update playback.")
-        st.caption("Comparison panels share the same video timeline. Ground truth is pink when enabled.")
-        st.write("**Frame inspection · independent of video playback**")
-        frame = st.slider("2D inspection frame", 0, metadata["frames"] - 1, first_usable,
-                          key=f"frame_{run.name}")
-        st.caption(f"Inspection time · {tracks['raw']['timestamps'][frame]:.2f} s")
-        try:
-            image = read_frame(run, metadata, frame)
-            anchor_to_boxes = not metadata.get("camera_calibrated", False)
-            for column, name in zip(st.columns(2 if comparison else 1),
-                                    [comparison, method] if comparison else [method]):
-                panel = image
-                boxes = (tracks[name]["detection_boxes"][frame, list(sides)]
-                         if "detection_boxes" in tracks[name] else None)
-                if visible_gt is not None:
-                    panel = draw_projection(
-                        panel, visible_gt["joints_camera"][frame, list(sides)],
-                        np.asarray(metadata["K"]), rgb_color("gt"), boxes,
-                        anchor_to_boxes,
-                    )
-                panel = draw_projection(
-                    panel, tracks[name]["joints_camera"][frame, list(sides)],
-                    np.asarray(metadata["K"]), rgb_color(name), boxes, anchor_to_boxes,
-                )
-                column.image(panel, caption=LABELS[name], width="stretch")
-        except ERRORS as error:
-            st.info(str(error))
-        relative = st.checkbox("Centre each hand on its wrist", value=False)
-        if not any(np.isfinite(t["joints_camera"][frame, list(sides)]).all((1, 2)).any()
-                   for t in visible.values()):
-            st.info("None of the selected methods has a complete hand output at this frame. "
-                    "Move the inspection slider or choose a different hand.")
-        figure, sequence_frames, sequence_times, sequence_initial = pose_sequence_plot(
-            visible, sides, relative, visible_gt, first_usable,
-            world=world_available and coordinate_frame == "World",
-        )
-        components.html(
-            pose_sequence_html(figure, sequence_frames, sequence_times, sequence_initial),
-            height=560, scrolling=False,
-        )
-        st.caption("Use the 3D time slider or Play/Pause to inspect the full sequence. "
-                   "Drag to rotate, scroll to zoom, click a legend entry to toggle a method. "
-                   "Left hands use diamond markers; right hands use circles. The 2D frame slider "
-                   "and projected-video playback are independent.")
-    with trajectory:
+    visible_gt = reference
+    views = ["Visual disentanglement", "Trajectories", "Metrics", "Study", "Retargeter handoff"]
+    view_key = f"result_view_{run.name}"
+    view = st.segmented_control("Inspection workspace", views, default=views[0], key=view_key)
+    if view == "Visual disentanglement":
+        render_synchronized_stage(run, metadata, tracks, reference, first_usable)
+    elif view == "Trajectories":
         side = st.selectbox("Trajectory hand", list(sides), format_func={0: "Left", 1: "Right"}.get)
-        st.plotly_chart(trajectory_plot(visible, side, visible_gt, world=world_available and coordinate_frame == "World"), width="stretch")
+        st.plotly_chart(trajectory_plot(visible, side, visible_gt), width="stretch")
         st.caption("Gaps indicate unsupported frames. A smoother curve alone does not establish improved accuracy.")
-    with metrics:
+    elif view == "Metrics":
         show_metrics(tracks, reference, selected, sides, metadata.get("mode") == "dataset")
-    with study:
+    elif view == "Study":
         show_study(selected)
-    with downloads:
-        st.write("Full trajectories contain both hands, timestamps and validity masks in camera-space metres.")
-        for name in selected:
-            st.download_button(f"Download {LABELS[name]}", Path(metadata["exports"][name]).read_bytes(),
-                               file_name=f"{name}_trajectory.npz", mime="application/octet-stream")
-        st.download_button("Download run details", (run / "run.json").read_bytes(),
-                           file_name="run.json", mime="application/json")
-        st.caption(f"Local output folder · {run}")
+    elif view == "Retargeter handoff":
+        show_export(run, metadata, tracks, selected)
+
+def render_synchronized_stage(run, metadata, tracks, reference, first_usable):
+    @st.fragment
+    def stage():
+        available = set(tracks)
+        layers = ["Layer 0 · Raw WiLoR", "Layer 1 · Structured Initialiser",
+                  "Layer 2 · Learned Orientation", "Layer 3 · Learned Wrist"]
+        step = st.segmented_control("Pipeline layering", layers, default=layers[-1],
+                                    key=f"pipeline_layer_{run.name}")
+        level = layers.index(step) if step in layers else 3
+        layer_sets = [
+            ["raw"],
+            ["structured_init"],
+            ["orientation_refined"],
+            ["refined"],
+        ]
+        stage_methods = [name for name in layer_sets[level] if name in available]
+        if level >= 2 and "orientation_refined" not in available:
+            st.caption("This run has no separate orientation-only export; the available pipeline stages are shown.")
+        if level >= 3 and "refined" not in available and "wrist_refined" in available:
+            stage_methods.append("wrist_refined")
+        with st.expander("Compare methods and show research vectors"):
+            choices = [name for name in ("raw", "structured_init", "orientation_refined", "wrist_refined", "refined") if name in available]
+            visible_names = st.multiselect("Visible 3D traces", choices, default=stage_methods,
+                                          format_func=LABELS.get, key=f"clean_layer_traces_{run.name}_{level}")
+            stage_methods = visible_names or stage_methods
+        show_vectors = st.checkbox("Show subtle pose guides", value=True,
+                                   key=f"subtle_pose_guides_{run.name}",
+                                   help="Muted blue: wrist-to-fingertip vectors; purple: palm normal; gold: thumb-index aperture.")
+        if not stage_methods:
+            st.warning("No pipeline stage is available for this run.")
+            return
+        show_reference = st.checkbox("Show ARCTIC ground truth", value=False,
+                                     disabled=reference is None, key=f"clean_stage_gt_{run.name}")
+        active_reference = reference if show_reference else None
+        show_hand_crop_inset = st.checkbox(
+            "Show 2× hand-crop inset", value=False, key=f"hand_crop_inset_{run.name}",
+            help="Adds a zoomed crop of the first visible hand in the projected video's upper-right corner.",
+        )
+        surface = st.toggle("MANO surface", value=False, key=f"mano_surface_{run.name}",
+                            help="Reconstructs the selected method's surface from its exported MANO parameters. Playback uses cached meshes at 10 fps.")
+        duration = metadata["frames"] / 30
+        start_default = min(first_usable / 30, max(0., duration - .1))
+        default_interval = (start_default, min(duration, start_default + 10.))
+        interval = st.slider("Playback range", 0., duration, default_interval,
+                             step=1 / 30, format="%.2f s", key=f"stage_range_{run.name}")
+        start = min(metadata["frames"] - 1, round(interval[0] * 30))
+        stop = min(metadata["frames"], max(start + 1, round(interval[1] * 30)))
+        video_method = st.selectbox("2D video layer", stage_methods, format_func=LABELS.get)
+        token = projection_key(run, [video_method], show_reference, start, stop, (0, 1),
+                               show_hand_crop_inset)
+        identity = f"{run}:{token}"
+        auto_render = st.session_state.pop(f"stage_autorender_{run.name}", False)
+        render_clicked = st.button("Prepare synchronized video", type="primary", key=f"render_stage_{run.name}")
+        if auto_render or render_clicked:
+            try:
+                with st.spinner("Rendering projected video"):
+                    video_path = render_video(run, tracks, [video_method], show_reference,
+                                              start, stop, sides=(0, 1),
+                                              show_hand_crop_inset=show_hand_crop_inset)
+                st.session_state[f"stage_video_{run.name}"] = (identity, str(video_path))
+            except ERRORS as error:
+                st.error(f"Projected video could not be rendered: {error}")
+        rendered = st.session_state.get(f"stage_video_{run.name}")
+        if rendered and rendered[0] == identity:
+            sample_stride = 3 if surface else (1 if stop - start <= 300 else 3)
+            local_indices = np.arange(0, stop - start, sample_stride)
+            stage_tracks = {name: {key: value[start:stop] if isinstance(value, np.ndarray)
+                                   and value.ndim and value.shape[0] == metadata["frames"] else value
+                                   for key, value in tracks[name].items()}
+                            for name in stage_methods}
+            for track in stage_tracks.values():
+                for key, value in track.items():
+                    if isinstance(value, np.ndarray) and value.ndim and value.shape[0] == stop - start:
+                        track[key] = value[local_indices]
+            animation_reference = ({key: value[start:stop] if isinstance(value, np.ndarray)
+                                    and value.ndim and value.shape[0] == metadata["frames"] else value
+                                    for key, value in active_reference.items()}
+                                   if active_reference is not None else None)
+            if animation_reference is not None:
+                for key, value in animation_reference.items():
+                    if isinstance(value, np.ndarray) and value.ndim and value.shape[0] == stop - start:
+                        animation_reference[key] = value[local_indices]
+            timestamps = next(iter(stage_tracks.values()))["timestamps"]
+            right_figure, right_updates = wrist_pinned_figure(
+                stage_tracks, 0, 1, animation_reference, show_vectors=show_vectors)
+            left_figure, left_updates = wrist_pinned_figure(
+                stage_tracks, 0, 0, animation_reference, show_vectors=show_vectors)
+            space_figure, space_updates = both_hands_camera_figure(
+                stage_tracks, 0, animation_reference)
+            if surface:
+                mesh_method = stage_methods[-1]
+                mesh_track = stage_tracks[mesh_method]
+                if not {"mano_rotations", "betas"}.issubset(mesh_track):
+                    st.info("This stage has no exported MANO parameters. Showing joint links; select Structured Initialiser or a learned stage for the surface.")
+                else:
+                    try:
+                        with st.spinner("Preparing MANO surfaces"):
+                            vertices, faces = load_mesh(mesh_track)
+                        for figure, updates, sides, pinned in (
+                                (right_figure, right_updates, (1,), True),
+                                (left_figure, left_updates, (0,), True),
+                                (space_figure, space_updates, (0, 1), False)):
+                            add_mesh(figure, updates, vertices, faces, mesh_track,
+                                     mesh_method, sides, pinned)
+                        st.caption("MANO surface · 778 vertices per hand · 10 fps preview; video and trajectory exports retain their original frame rate.")
+                    except ERRORS as error:
+                        st.warning(f"MANO surface unavailable; showing joint links. {error}")
+            diagnostic_tracks = {name: tracks[name] for name in
+                                 ("raw", "structured_init", "const_rot_control", "orientation_refined", "refined")
+                                 if name in tracks}
+            diagnostic_tracks = {
+                name: {key: value[start:stop] if isinstance(value, np.ndarray) and value.ndim
+                       and value.shape[0] == metadata["frames"] else value
+                       for key, value in track.items()}
+                for name, track in diagnostic_tracks.items()
+            }
+            for track in diagnostic_tracks.values():
+                for key, value in track.items():
+                    if isinstance(value, np.ndarray) and value.ndim and value.shape[0] == stop - start:
+                        track[key] = value[local_indices]
+            right_angle, right_speed = diagnostic_figures(
+                diagnostic_tracks, timestamps, 1, animation_reference)
+            left_angle, left_speed = diagnostic_figures(
+                diagnostic_tracks, timestamps, 0, animation_reference)
+            detected = tracks["raw"].get(
+                "available", tracks["raw"]["valid"])[start:stop][local_indices]
+            final_method = "refined" if "refined" in stage_tracks else stage_methods[-1]
+            final_track = stage_tracks[final_method]
+            supported = np.asarray(final_track["valid"], bool)
+            bridged = np.asarray(
+                final_track.get("reconstructed", np.zeros_like(final_track["valid"])), bool)
+            unsupported = ~supported
+            external = None
+            if active_reference is not None:
+                evidence = []
+                for value_key, known_key in (("object_occlusion", "object_occlusion_known"),
+                                             ("hand_occlusion", "hand_occlusion_known")):
+                    if value_key in active_reference:
+                        mask = np.asarray(active_reference[value_key], bool)
+                        known = np.asarray(
+                            active_reference.get(known_key, np.ones_like(mask)), bool)
+                        evidence.append(np.any(mask & known, axis=tuple(range(2, mask.ndim)))
+                                        if mask.ndim > 2 else mask & known)
+                if evidence:
+                    external = np.logical_or.reduce(evidence)
+                elif "physical_occlusion" in active_reference:
+                    external = np.asarray(active_reference["physical_occlusion"], bool)
+                    if external.ndim > 2:
+                        external = np.any(external, axis=tuple(range(2, external.ndim)))
+            components.html(disentangled_stage_html(
+                Path(rendered[1]).read_bytes(), right_figure, left_figure, space_figure,
+                right_updates, left_updates, space_updates,
+                right_angle, left_angle, right_speed, left_speed,
+                timestamps, detected, bridged, unsupported,
+                external[start:stop][local_indices] if external is not None else None,
+                0), height=1600, scrolling=True)
+            if not metadata.get("camera_calibrated"):
+                fov = metadata.get("assumed_horizontal_fov_degrees", 60.)
+                st.caption(f"Approximate {fov:g}° FOV. Wrist-relative vectors are available for retargeting; absolute camera depth is approximate.")
+            policy_path = Path(metadata["policy"]) if metadata.get("policy") else None
+            guard_active = False
+            if policy_path and policy_path.is_file():
+                policy = json.loads(policy_path.read_text())
+                guard_active = bool(policy.get("stages", {}).get("wrist", {}).get("initialization_selected"))
+            if level == 3 and guard_active:
+                st.warning("Validation Guard Active: Retained Layer 1 Wrist")
+            st.caption("The video, both wrist-pinned pose views, the two-hand camera-space view, and diagnostic plots share one playhead.")
+            if sample_stride > 1:
+                st.caption("Long ranges sample the visualization at 10 frames/s for browser responsiveness; the exported trajectory and source video remain full-rate.")
+        else:
+            st.info("Choose a pipeline layer and prepare the projected video to load the synchronized visual stage.")
+    stage()
+
+def show_export(run, metadata, tracks, selected):
+    st.write("Offline camera-space trajectories · metres · preserve unsupported NaN intervals.")
+    chosen = st.multiselect("Bundle methods", selected, default=selected, format_func=LABELS.get,
+                            key=f"export_{run.name}")
+    if not chosen:
+        st.info("Choose at least one method to prepare the handoff.")
+        return
+    method = st.selectbox("Trajectory method", chosen, format_func=LABELS.get,
+                          key=f"export_method_{run.name}")
+    side = st.radio("Bout hand", [0, 1], horizontal=True,
+                    format_func={0: "Left", 1: "Right"}.get, key=f"bout_side_{run.name}")
+    track = tracks[method]
+    valid = np.asarray(track["valid"][:, side], bool)
+    reconstructed = np.asarray(track.get("reconstructed", np.zeros_like(track["valid"]))[:, side], bool)
+    edges = np.diff(np.r_[False, valid, False].astype(int))
+    intervals = [(int(a), int(b - 1)) for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1))]
+    timestamps = np.asarray(track["timestamps"], float)
+    bouts = [{"Bout": i + 1, "Start": a, "End": b,
+              "Start (s)": timestamps[a], "End (s)": timestamps[b],
+              "Frames": b - a + 1, "Bridged": int(reconstructed[a:b + 1].sum())}
+             for i, (a, b) in enumerate(intervals)]
+    st.caption(f"Preview: joints_camera {track['joints_camera'].shape} · timestamps {track['timestamps'].shape} · valid {track['valid'].shape}")
+    if not bouts:
+        st.info("This hand has no supported bouts to hand off.")
+        return
+    st.dataframe(bouts, hide_index=True, width="stretch")
+    labels = [f"Bout {row['Bout']} · {row['Start (s)']:.2f}–{row['End (s)']:.2f} s · {row['Frames']} frames · {row['Bridged']} bridged"
+              for row in bouts]
+    selected_bout = st.selectbox("Select a contiguous motion bout", range(len(bouts)),
+                                 format_func=lambda i: labels[i], key=f"selected_bout_{run.name}")
+    bout = bouts[selected_bout]
+    start_frame, end_frame = bout["Start"], bout["End"] + 1
+    st.button("Inspect this bout in the visual studio", key=f"inspect_bout_{run.name}",
+              on_click=_jump_to_bout, args=(run.name, start_frame, end_frame,
+                                            metadata["frames"],))
+    payload = {}
+    for name, value in track.items():
+        if isinstance(value, np.ndarray) and value.ndim and value.shape[0] == metadata["frames"]:
+            payload[name] = value[start_frame:end_frame]
+        else:
+            payload[name] = value
+    archive = io.BytesIO()
+    np.savez_compressed(archive, **payload)
+    filename = f"{method}_bout_{selected_bout + 1:02d}_{start_frame:05d}-{end_frame - 1:05d}.npz"
+    st.download_button("Download selected bout · schema NPZ", archive.getvalue(),
+                       file_name=filename, mime="application/octet-stream")
+    snippet = f"""import numpy as np
+
+with np.load(\"{filename}\", allow_pickle=False) as trajectory:
+    joints = trajectory[\"joints_camera\"]  # (frames, 2, 21, 3), metres
+    timestamps = trajectory[\"timestamps\"]
+    valid = trajectory[\"valid\"]
+    reconstructed = trajectory[\"reconstructed\"]
+    # Keep NaN gaps; retarget each contiguous valid interval independently.
+"""
+    st.code(snippet, language="python")
+
+
+def _jump_to_bout(run_name, start_frame, end_frame, total_frames):
+    st.session_state[f"result_view_{run_name}"] = "Visual disentanglement"
+    st.session_state[f"stage_range_{run_name}"] = (start_frame / 30,
+                                                    min(total_frames, end_frame) / 30)
+    st.session_state[f"stage_autorender_{run_name}"] = True
 
 
 def main():
     st.set_page_config(page_title="Hand Motion Studio", page_icon="✋", layout="wide")
     st.title("Hand Motion Studio")
-    st.write("Compare the refinement ladder on your dataset or your own recorded footage.")
-    page = st.sidebar.radio("Workflow", ["Dataset demonstration", "Your footage", "Calibrate camera"])
-    if page == "Calibrate camera":
-        render_calibration()
-        return
-    run = dataset_input() if page == "Dataset demonstration" else footage_input()
+    st.caption("Research evidence and retargeting handoff · offline camera-space trajectories")
+    mode = st.segmented_control("Workspace", ["Benchmark Explorer", "Demonstration Studio"],
+                                default="Benchmark Explorer", key="workspace_mode")
+    if mode == "Benchmark Explorer":
+        st.subheader("ARCTIC held-out validation")
+        st.caption("Pinned stories open representative cases; every recording is routed through its unique held-out fold.")
+        presets = st.columns(3)
+        options = [
+            ("Orientation Correction · s06", "s06/notebook_grab_01"),
+            ("Heavy Occlusion · s06", "s06/box_use_04"),
+            ("Fold 3 Wrist Guard · s07", "s07/mixer_use_01"),
+        ]
+        evidence = [
+            "Strongest s06 orientation case: 13.3° → 8.1° root error; fixed-rotation control is 10.8°.",
+            "Highest held-out occlusion rate: 810 occluded side-frames plus 46 bridged frames in gaps ≤10.",
+            "Fold 3 selected the wrist initializer guard; this clip's refined wrist speed ratio is 0.935× GT.",
+        ]
+        for col, (label, value), note in zip(presets, options, evidence):
+            if col.button(label, use_container_width=True):
+                st.session_state["benchmark_recording"] = value
+                st.session_state["benchmark_autoload"] = True
+            col.caption(note)
+        run = dataset_input()
+    else:
+        footage_tab, calibration_tab = st.tabs(["Custom footage", "Calibrate camera"])
+        with footage_tab:
+            run = footage_input()
+        with calibration_tab:
+            render_calibration()
     if run:
         show_result(run)
 

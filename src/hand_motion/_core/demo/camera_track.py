@@ -142,10 +142,10 @@ def convention_check(raw_json):
         lens = np.asarray(doc["lens"][0], dtype=float)
         width, height = int(doc["width"]), int(doc["height"])
         fx, fy, cx, cy = lens[1:]
-        scores = {}
+        counts = {}
         for pose_name in ("camera_to_world", "world_to_camera"):
             for axes in ("OpenGL", "OpenCV"):
-                best = 0
+                per_frame = []
                 for row in rows[::10]:
                     rot = Rotation.from_quat(row[5:9] / np.linalg.norm(row[5:9])).as_matrix()
                     if pose_name == "camera_to_world":
@@ -161,12 +161,23 @@ def convention_check(raw_json):
                         u = fx * camera[:, 0] / np.maximum(z, 1e-12) + cx
                         v = fy * camera[:, 1] / np.maximum(z, 1e-12) + cy
                     inside = (z > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
-                    best = max(best, int(inside.sum()))
-                scores[f"{pose_name}/{axes}"] = best
+                    per_frame.append(int(inside.sum()))
+                counts[f"{pose_name}/{axes}"] = np.asarray(per_frame)
+        scores = {name: int(values.max()) for name, values in counts.items()}
+        moved = bool(np.ptp(rows[:, 2:5], axis=0).max() > 0.10)
+
+        def varies(values):
+            return values.std() >= 0.1 * max(values.mean(), 1.0)
+
         assumed = scores["camera_to_world/OpenGL"]
-        others = sorted((v for k, v in scores.items() if k != "camera_to_world/OpenGL"), reverse=True)
-        warning = None if assumed >= 10 and assumed >= 2 * max(others, default=0) else (
-            "Tracker pose convention is uncertain; verify alignment with a scene overlay.")
+        rivals = [
+            scores[name]
+            for name, per_frame in counts.items()
+            if name != "camera_to_world/OpenGL" and (varies(per_frame) or not moved)
+        ]
+        warning = None if assumed >= 10 and assumed >= 2 * max(rivals, default=0) else (
+            "Tracker pose convention is uncertain; verify alignment with a scene overlay."
+        )
         return {"available": True, "scores": scores, "warning": warning}
     except (KeyError, TypeError, ValueError, IndexError):
         return {"available": True, "scores": {},

@@ -78,7 +78,7 @@ def objective_score(result, reference, config):
     ), feasible
 
 
-def tune(validation, base, destination, trials=20, methods=("savgol", "one_euro", "stabilized")):
+def tune(validation, base, destination, trials=20, methods=("savgol", "one_euro", "structured_init")):
     if trials < 1:
         raise ValueError("trials must be positive")
     destination = Path(destination)
@@ -86,7 +86,7 @@ def tune(validation, base, destination, trials=20, methods=("savgol", "one_euro"
     reference = scores(validation, "linear", base)
     selected = {}
     for method in methods:
-        if method not in ("savgol", "one_euro", "stabilized"):
+        if method not in ("savgol", "one_euro", "structured_init"):
             raise ValueError("method is not tunable")
         directory = destination / method
         directory.mkdir(exist_ok=True)

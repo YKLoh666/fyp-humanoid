@@ -84,7 +84,7 @@ def test_missing_runs_are_bounded_and_not_extrapolated(recording):
     recording.raw[:2, 0] = np.nan
     recording.raw[5:8, 0] = np.nan
     recording.raw[15:27, 0] = np.nan
-    for method in ("linear", "savgol", "one_euro", "stabilized"):
+    for method in ("linear", "savgol", "one_euro", "structured_init"):
         result = refine(recording, 0, MotionConfig(), method)
         assert np.isnan(result["joints"][:2]).all()
         assert np.isnan(result["joints"][15:27]).all()
@@ -205,8 +205,8 @@ def test_training_only_fixed_rotation_control_preserves_shape_and_wrist(recordin
     )
     inference = replace(recording, gt=np.full_like(raw, np.nan))
     for side in range(2):
-        base = refine(inference, side, MotionConfig(), "stabilized")
-        result = refine(inference, side, MotionConfig(), "calibrated", path)
+        base = refine(inference, side, MotionConfig(), "structured_init")
+        result = refine(inference, side, MotionConfig(), "const_rot_control", path)
         expected = (base["joints"] - base["joints"][:, :1]) @ matrix + base["joints"][:, :1]
         np.testing.assert_allclose(result["joints"], expected, atol=1e-7)
         np.testing.assert_allclose(result["joints"][:, 0], base["joints"][:, 0], atol=1e-7)

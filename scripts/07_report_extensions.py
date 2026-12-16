@@ -42,7 +42,7 @@ def fold_groups(records, folder):
 
 def configs_for(path):
     params = read(path)
-    motion = MotionConfig(**params["stabilized"])
+    motion = MotionConfig(**params.get("structured_init", params.get("stabilized", {})))
     return motion
 
 
@@ -62,7 +62,7 @@ def compatible_training(saved, expected):
 def eval_run(records, motion, root, methods, checkpoint):
     root.mkdir(parents=True, exist_ok=True)
     configs = {name: motion for name in methods}
-    checkpoints = {name: checkpoint for name in methods if name != "stabilized"}
+    checkpoints = {name: checkpoint for name in methods if name != "structured_init"}
     summarize_outputs(records, configs, root / "eval", methods, checkpoints)
     # Preserve subject-level rows; report aggregation weights test subjects equally.
     return pd.read_csv(root / "eval/subjects.csv")
@@ -95,7 +95,7 @@ def train_seeds(records, seeds):
             policy.write_text(json.dumps({"supplemental": True, "seed": seed}) + "\n")
             metrics = eval_run(
                 groups["test"], motion, root,
-                ("stabilized", "orientation_refined", "refined"), policy,
+                ("structured_init", "orientation_refined", "refined"), policy,
             )
             metrics = metrics[metrics.subset == "detected"].copy()
             metrics["fold"] = fold_id
@@ -148,7 +148,7 @@ def strict_guard(records):
         policy.write_text(json.dumps({"supplemental": True, "wrist_speed_tolerance": 0.02}) + "\n")
         metrics = eval_run(
             groups["test"], motion, root,
-            ("stabilized", "wrist_refined", "refined"), policy,
+            ("structured_init", "wrist_refined", "refined"), policy,
         )
         metrics = metrics[metrics.subset == "detected"].copy()
         metrics["fold"] = fold_id
@@ -165,14 +165,14 @@ def depth_control(records):
     import numpy as np
 
     params = read("work/study/tuning/parameters.json")
-    motion = MotionConfig(**params["stabilized"])
+    motion = MotionConfig(**params.get("structured_init", params.get("stabilized", {})))
     training_subjects = ("s01", "s02", "s04", "s07", "s08", "s09", "s10")
     log_ratios, counts = [[], []], [0, 0]
     for record in records:
         if record.subject not in training_subjects:
             continue
         for side in range(2):
-            base = refine(record, side, motion, "stabilized")
+            base = refine(record, side, motion, "structured_init")
             predicted, truth = base["joints"][:, 0, 2], record.gt[:, side, 0, 2]
             keep = base["available"] & base["valid"] & np.isfinite(truth)
             keep &= (predicted > 0) & (truth > 0)
@@ -187,7 +187,7 @@ def depth_control(records):
         if record.subject != "s06":
             continue
         for side, label in enumerate(("left", "right")):
-            base = refine(record, side, motion, "stabilized")
+            base = refine(record, side, motion, "structured_init")
             learned = refine(record, side, motion, "wrist_refined", policy)
             target = record.gt[:, side]
             mask = base["available"] & base["valid"] & np.isfinite(target).all((1, 2))
@@ -198,7 +198,7 @@ def depth_control(records):
             wrist_new = np.column_stack((wrist[:, :2] / z[:, None] * z_new[:, None], z_new))
             corrected = joints - joints[:, :1] + wrist_new[:, None]
             for name, prediction in (
-                ("stabilized", base["joints"]),
+                ("structured_init", base["joints"]),
                 ("depth_offset", corrected),
                 ("wrist_refined", learned["joints"]),
             ):
@@ -220,7 +220,7 @@ def depth_control(records):
         "training_recording_counts_per_side": counts,
         "training_subjects": training_subjects,
         "test_subject": "s06",
-        "fit": "median of per-recording median log(GT depth / stabilized depth), per side",
+        "fit": "median of per-recording median log(GT depth / structured initializer depth), per side",
         "application": "ray-preserving multiplicative shift of wrist translation",
     }, indent=2) + "\n")
     print(summary.to_string(index=False), flush=True)
@@ -228,16 +228,16 @@ def depth_control(records):
 
 def runtime(records):
     params = read("work/study/tuning/parameters.json")
-    motion = MotionConfig(**params["stabilized"])
+    motion = MotionConfig(**params.get("structured_init", params.get("stabilized", {})))
     record = next(r for r in records if r.key == "s06/espressomachine_use_01")
-    methods = ("stabilized", "orientation_refined", "wrist_refined", "refined")
+    methods = ("structured_init", "orientation_refined", "wrist_refined", "refined")
     policy = Path("work/study/models/policy.json")
     result = {}
     for method in methods:
-        checkpoint = None if method == "stabilized" else policy
+        checkpoint = None if method == "structured_init" else policy
         # The structured baseline is NumPy/SciPy; learned stages place their
         # models on the device selected by the refinement implementation.
-        active_device = torch.device("cpu") if method == "stabilized" else neural_device()
+        active_device = torch.device("cpu") if method == "structured_init" else neural_device()
 
         def sync():
             if active_device.type == "cuda":

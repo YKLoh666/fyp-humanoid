@@ -149,18 +149,18 @@ def process_video(source, output_root="work/demo", seconds=10., horizontal_fov=6
     if not requested:
         raise ValueError("Choose at least one refinement method")
     learned = {"orientation_refined", "wrist_refined", "refined"}
+    policy = Path(policy) if policy is not None else None
+    parameters = Path(parameters) if parameters is not None else None
     if learned.intersection(requested):
         if policy is None or parameters is None or not policy.is_file() or not parameters.is_file():
             raise FileNotFoundError("Learned refinement requires existing policy and parameter files")
         verify_policy(policy, runtime_only=True, parameters_path=parameters)
-    if "calibrated" in requested and (
+    if "const_rot_control" in requested and (
         parameters is None or not (parameters.parent / "calibration.json").is_file()
     ):
         raise FileNotFoundError("Calibrated refinement requires calibration.json beside its parameters")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise RuntimeError("Install FFmpeg (including ffprobe) before processing video")
-    policy = Path(policy) if policy is not None else None
-    parameters = Path(parameters) if parameters is not None else None
     probe = subprocess.run([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams",
         "-of", "json", str(source),

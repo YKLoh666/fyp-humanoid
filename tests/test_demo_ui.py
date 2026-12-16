@@ -13,6 +13,16 @@ from streamlit.testing.v1 import AppTest
 from hand_motion._core.demo.state import projection_key
 
 
+def test_projection_identity_includes_optional_hand_crop_inset(tmp_path):
+    base = projection_key(tmp_path, ["refined"], False, 0, 10)
+    explicitly_off = projection_key(
+        tmp_path, ["refined"], False, 0, 10, show_hand_crop_inset=False)
+    enabled = projection_key(
+        tmp_path, ["refined"], False, 0, 10, show_hand_crop_inset=True)
+    assert base == explicitly_off
+    assert enabled != base
+
+
 def test_replacing_reference_hides_previous_projected_video(tmp_path):
     n = 20
     joints = np.zeros((n, 2, 21, 3))

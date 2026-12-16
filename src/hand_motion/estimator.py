@@ -174,7 +174,10 @@ class HandMotionEstimator:
         bundle = refinement.model_bundle.resolved()
         parameters_path = Path(bundle.parameters_path)
         selected = json.loads(parameters_path.read_text()) if parameters_path.is_file() else {}
-        motion_values = selected.get(method, selected.get("stabilized", asdict(MotionConfig())))
+        motion_values = selected.get(
+            method,
+            selected.get("structured_init", selected.get("stabilized", asdict(MotionConfig()))),
+        )
         motion = refinement.motion or MotionConfig(**motion_values)
 
         checkpoint = None
@@ -188,7 +191,7 @@ class HandMotionEstimator:
                 policy_path, runtime_only=True, parameters_path=parameters_path
             )
             checkpoint = policy_path
-        elif method == "calibrated":
+        elif method == "const_rot_control":
             checkpoint = parameters_path.parent / "calibration.json"
             if not checkpoint.is_file():
                 raise FileNotFoundError(f"Calibrated refinement requires {checkpoint}")

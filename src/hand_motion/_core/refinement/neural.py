@@ -118,7 +118,7 @@ class JointDecoder(nn.Module):
 
 
 def prepare(recording, side, motion, decoder=None):
-    base = refine(recording, side, motion, "stabilized")
+    base = refine(recording, side, motion, "structured_init")
     if not base["available"].any():
         return None, base
     raw = interpolate(recording.raw[:, side], base["available"])

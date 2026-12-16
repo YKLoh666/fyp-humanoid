@@ -19,8 +19,8 @@ LABELS = {
     "one_euro": "1-Euro smoothing",
     "shape": "Fixed hand shape",
     "articulation": "Fixed shape + rotation smoothing",
-    "stabilized": "Structured stabilizer",
-    "calibrated": "Structured stabilizer + fixed rotation",
+    "structured_init": "Structured MANO initializer",
+    "const_rot_control": "Structured initializer + constant-rotation control",
 }
 METHOD_DESCRIPTIONS = {
     "orientation_refined": "Correct whole-hand orientation while preserving stabilized finger geometry.",
@@ -32,8 +32,8 @@ METHOD_DESCRIPTIONS = {
     "one_euro": "Adjust joint smoothing according to movement speed.",
     "shape": "Use one hand shape for the recording and retain the detected poses and wrist positions.",
     "articulation": "Fix the hand shape and smooth how the palm and fingers turn.",
-    "stabilized": "Fix the hand shape and smooth the rotations and wrist position.",
-    "calibrated": "Turn the stabilized hand by a constant rotation fitted on training recordings.",
+    "structured_init": "Fix the hand shape and smooth the rotations and wrist position.",
+    "const_rot_control": "Turn the structured initializer by a constant rotation fitted on training recordings.",
 }
 DIAGNOSTICS = {
     "fingertip_mpjpe": "Fingertip error (mm)",
@@ -117,8 +117,8 @@ def render_report(results, subset="detected", reference=None, output=None):
     labels.update(
         {
             "refined": "Combined refinement",
-            "stabilized": "Structured initializer",
-            "calibrated": "Fixed rotation control",
+            "structured_init": "Structured MANO initializer",
+            "const_rot_control": "Constant rotation control",
             "savgol": "Savitzky–Golay",
             "one_euro": "One Euro",
             "orientation_refined": "Orientation correction",
@@ -127,7 +127,12 @@ def render_report(results, subset="detected", reference=None, output=None):
     )
     summary = pd.read_csv(results / "summary.csv")
     subjects = pd.read_csv(results / "subjects.csv")
-    coverage = pd.read_csv(results / "coverage_summary.csv").set_index("method")
+    coverage_frame = pd.read_csv(results / "coverage_summary.csv")
+    method_aliases = {"stabilized": "structured_init", "calibrated": "const_rot_control"}
+    for table in (summary, subjects, coverage_frame):
+        if "method" in table:
+            table["method"] = table["method"].replace(method_aliases)
+    coverage = coverage_frame.set_index("method")
     selected = summary.loc[summary.subset == subset].set_index("method").drop(columns="subset")
     if selected.empty or not selected.mpjpe20.notna().any():
         raise ValueError(f"no scored frames in subset {subset!r}")
@@ -138,8 +143,8 @@ def render_report(results, subset="detected", reference=None, output=None):
             "linear",
             "savgol",
             "one_euro",
-            "stabilized",
-            "calibrated",
+            "structured_init",
+            "const_rot_control",
             "orientation_refined",
             "wrist_refined",
             "refined",
@@ -184,7 +189,7 @@ def render_report(results, subset="detected", reference=None, output=None):
         rendered = frame.to_html(
             float_format=lambda x: f"{x:,.2f}" if abs(x) >= 0.005 else "0.00", na_rep="—", border=0
         )
-        for method, style in (("refined", "combined"), ("stabilized", "baseline")):
+        for method, style in (("refined", "combined"), ("structured_init", "baseline")):
             rendered = rendered.replace(
                 f"<tr>\n      <th>{html.escape(labels[method])}</th>",
                 f'<tr class="{style}">\n      <th>{html.escape(labels[method])}</th>',
@@ -208,7 +213,7 @@ def render_report(results, subset="detected", reference=None, output=None):
     )
     fig = Figure(figsize=(13, 3.6 * ((len(metrics) + 1) // 2)), layout="constrained")
     axes = fig.subplots((len(metrics) + 1) // 2, 2, squeeze=False).ravel()
-    colors = {"refined": "#087e8b", "stabilized": "#263f5b"}
+    colors = {"refined": "#087e8b", "structured_init": "#263f5b"}
     for ax, (metric, (title, unit)) in zip(axes, metrics.items()):
         values = selected.loc[primary, metric]
         ax.barh(
@@ -250,18 +255,21 @@ def render_report(results, subset="detected", reference=None, output=None):
         if paired_path.exists() and paired_path.stat().st_size > 1
         else pd.DataFrame()
     )
-    if not paired.empty and "refined" in selected.index and "stabilized" in selected.index:
+    if not paired.empty:
+        paired["method"] = paired["method"].replace(method_aliases)
+        paired["reference"] = paired["reference"].replace(method_aliases)
+    if not paired.empty and "refined" in selected.index and "structured_init" in selected.index:
         changes = paired[
             (paired.method == "refined")
-            & (paired.reference == "stabilized")
+            & (paired.reference == "structured_init")
             & (paired.subset == subset)
         ].set_index("metric")
-        keys = [k for k in metrics if k in changes.index and selected.loc["stabilized", k] > 0]
+        keys = [k for k in metrics if k in changes.index and selected.loc["structured_init", k] > 0]
         if keys:
             rows = changes.loc[keys].copy()
             numerical_zero = rows[["difference", "lo", "hi"]].abs().max(axis=1) < 1e-5
             rows.loc[numerical_zero, ["difference", "lo", "hi"]] = 0.0
-            scale = 100 / selected.loc["stabilized", keys]
+            scale = 100 / selected.loc["structured_init", keys]
             mean = rows.difference * scale
             low, high = rows.lo * scale, rows.hi * scale
             fig = Figure(figsize=(11, max(3.4, len(keys) * 0.65)), layout="constrained")
@@ -370,6 +378,10 @@ def render_report(results, subset="detected", reference=None, output=None):
         ):
             raise ValueError("policy comparison requires identical recordings and split")
         previous = pd.read_csv(reference / "summary.csv")
+        if "method" in previous:
+            previous["method"] = previous["method"].replace(
+                {"stabilized": "structured_init", "calibrated": "const_rot_control"}
+            )
         previous = previous[previous.subset == subset].set_index("method")
         common = selected.index.intersection(previous.index)
         delta = selected.loc[common, list(metrics)] - previous.loc[common, list(metrics)]

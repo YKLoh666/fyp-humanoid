@@ -34,7 +34,7 @@ def add_arguments(parser, command):
     parser.add_argument("--config", type=Path, help="base motion settings as YAML")
     if command == "tune":
         parser.add_argument("--trials", type=int, default=20)
-        parser.add_argument("--methods", nargs="+", choices=("savgol", "one_euro", "stabilized"))
+        parser.add_argument("--methods", nargs="+", choices=("savgol", "one_euro", "structured_init"))
         parser.add_argument("--fit-calibration-only", action="store_true")
         return
     parser.add_argument("--parameters", type=Path, help="saved tuning parameters.json")
@@ -129,7 +129,7 @@ def run_study(args, parser):
             )
             print(f"Training-only constant-rotation control: {calibration}")
         if not args.fit_calibration_only:
-            methods = args.methods or ("savgol", "one_euro", "stabilized")
+            methods = args.methods or ("savgol", "one_euro", "structured_init")
             tune(load_recordings(args.sequences, ("val",)), config, output, args.trials, methods)
         return
 
@@ -144,7 +144,9 @@ def run_study(args, parser):
     if not selected:
         print("Using untuned base stabilizer defaults.")
     configs = {
-        method: MotionConfig(**selected.get(method, selected.get("stabilized", asdict(config))))
+        method: MotionConfig(**selected.get(
+            method, selected.get("structured_init", selected.get("stabilized", asdict(config)))
+        ))
         for method in METHODS
     }
     if args.command == "train":
@@ -153,7 +155,7 @@ def run_study(args, parser):
         train_pipeline(
             load_recordings(args.sequences, ("train",)),
             load_recordings(args.sequences, ("val",)),
-            configs["stabilized"],
+            configs["structured_init"],
             NeuralConfig(
                 epochs=args.epochs,
                 batch=args.batch,
@@ -171,10 +173,10 @@ def run_study(args, parser):
             m: args.neural_dir / "policy.json"
             for m in ("orientation_refined", "wrist_refined", "refined")
         },
-        "calibrated": parameters.parent / "calibration.json",
+        "const_rot_control": parameters.parent / "calibration.json",
     }
-    if "calibrated" in methods and not checkpoints["calibrated"].is_file() and args.methods is None:
-        methods.remove("calibrated")
+    if "const_rot_control" in methods and not checkpoints["const_rot_control"].is_file() and args.methods is None:
+        methods.remove("const_rot_control")
         print("Fixed rotation unavailable. Use tune --fit-calibration-only to fit it.")
     for method in methods:
         if method in checkpoints and not checkpoints[method].is_file():

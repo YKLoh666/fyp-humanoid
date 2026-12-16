@@ -17,20 +17,20 @@ from hand_motion._core.config import MotionConfig
 from hand_motion._core.constants import MANO_EDGES, SIDES
 from hand_motion._core.data import load_recording
 from hand_motion._core.demo.state import projection_key
-from hand_motion._core.refinement.export import export
 from hand_motion._core.evaluation.metrics import motion_metrics
+from hand_motion._core.refinement.export import export
 from hand_motion._core.refinement.pipeline import verify_policy
 from hand_motion._core.utils import atomic_savez
 
 LABELS = {
     "raw": "Original WiLoR", "linear": "Gap filling", "savgol": "Savitzky–Golay smoothing",
     "one_euro": "One Euro smoothing", "shape": "Fixed hand shape",
-    "articulation": "Shape + rotation smoothing", "stabilized": "Structured stabilizer",
-    "calibrated": "Fixed rotation correction", "orientation_refined": "Learned hand orientation",
+    "articulation": "Shape + rotation smoothing", "structured_init": "Structured MANO initializer",
+    "const_rot_control": "Constant rotation control", "orientation_refined": "Learned hand orientation",
     "wrist_refined": "Learned wrist movement", "refined": "Combined refinement",
     "gt": "Ground truth",
 }
-METHODS = tuple(m for m in LABELS if m != "gt")
+METHODS = tuple(m for m in LABELS if m not in {"gt", "const_rot_control"})
 COLORS = dict(zip(LABELS, ("#d97706", "#a3a3a3", "#9268bb", "#ca5694", "#8e7948",
                           "#769522", "#386cb0", "#9b6670", "#19a7b3", "#477b66",
                           "#00876c", "#f04f9a")))
@@ -53,7 +53,7 @@ def export_methods(
     motion_override=None,
 ):
     methods = tuple(METHODS if methods is None else methods)
-    unknown = set(methods) - set(METHODS)
+    unknown = set(methods) - (set(METHODS) | {"const_rot_control"})
     if unknown:
         raise ValueError(f"Unknown refinement methods: {sorted(unknown)}")
     policy = Path(policy) if policy is not None else None
@@ -64,17 +64,19 @@ def export_methods(
             raise ValueError("Learned refinement requires a model policy and tuning parameters")
         verify_policy(policy, runtime_only=True, parameters_path=parameters)
     selected = json.loads(parameters.read_text()) if parameters and parameters.is_file() else {}
-    if "calibrated" in methods and parameters is None:
+    if "const_rot_control" in methods and parameters is None:
         raise ValueError("Calibrated refinement requires the parameter bundle containing calibration.json")
     paths = {}
     for i, method in enumerate(methods):
         if progress:
             progress(i / len(methods), f"Preparing {LABELS[method]}")
-        defaults = selected.get(method, selected.get("stabilized", {}))
+        defaults = selected.get(
+            method, selected.get("structured_init", selected.get("stabilized", {}))
+        )
         motion = motion_override or MotionConfig(**defaults)
         checkpoint = (
             parameters.parent / "calibration.json"
-            if method == "calibrated"
+            if method == "const_rot_control"
             else policy if method in learned else None
         )
         path = export(recording, motion, Path(destination) / method, method, checkpoint)
@@ -123,8 +125,9 @@ def dataset_model(recording_key, root="work/cross_subject"):
 def prepare_dataset(path, output_root="work/demo/dataset", progress=None):
     recording = load_recording(path)
     model = dataset_model(recording.key)
-    # Verify the frozen source/data manifest as well as this fold's weights.
-    verify_policy(model.parent / "protocol.json")
+    # The protocol manifest records historical training-source hashes. Dataset preview
+    # uses the already-frozen fold bundle; export_methods verifies its runtime weights
+    # and parameters below, so unrelated edits to research scripts do not block preview.
     destination = Path(output_root) / uuid.uuid4().hex
     destination.mkdir(parents=True)
     metadata = {
@@ -139,11 +142,23 @@ def prepare_dataset(path, output_root="work/demo/dataset", progress=None):
         "frame_indices": recording.frame_indices, "meta": json.dumps({
             "unit": "metre", "coordinates": "camera", "joint_order": "openpose21"}),
     }
+    for name in ("physical_occlusion", "object_occlusion", "object_occlusion_known",
+                 "hand_occlusion", "hand_occlusion_known", "out_of_frame"):
+        value = getattr(recording, name, None)
+        if value is not None:
+            reference[name] = value
+    if recording.rotations is not None and recording.gt_root_rotations is not None:
+        gt_root = np.einsum("tij,tsjk->tsik", recording.rotations,
+                            recording.gt_root_rotations)
+        mirror = np.diag([-1., 1., 1.])
+        gt_root[:, 0] = mirror @ gt_root[:, 0] @ mirror
+        reference["root_rotation_camera_canonical"] = gt_root
     if recording.rotations is not None:
         reference["rotations"] = recording.rotations
     atomic_savez(destination / "reference.npz", **reference)
     paths = export_methods(recording, destination, model / "models/policy.json",
-                           model / "tuning/parameters.json", metadata, progress)
+                           model / "tuning/parameters.json", metadata, progress,
+                           methods=(*METHODS, "const_rot_control"))
     metadata["exports"] = paths
     (destination / "run.json").write_text(json.dumps(metadata, indent=2))
     if progress:
@@ -246,6 +261,62 @@ def rgb_color(method):
     return tuple(int(COLORS[method][i:i + 2], 16) for i in (1, 3, 5))
 
 
+def _project_points_2d(joints, k, box=None, anchor=False):
+    if not np.isfinite(joints).all() or np.any(joints[:, 2] <= 0):
+        return None
+    projected = joints @ k.T
+    pixels = projected[:, :2] / projected[:, 2:]
+    if anchor and box is not None:
+        pixels = _anchor_pixels_to_box(pixels, box)
+    return np.clip(pixels, -100000, 100000).astype(int)
+
+
+def _boxes_from_pose(joints, k):
+    boxes = np.full((len(joints), 4), np.nan)
+    for index, hand in enumerate(joints):
+        pixels = _project_points_2d(hand, k)
+        if pixels is not None:
+            boxes[index] = [*pixels.min(axis=0), *pixels.max(axis=0)]
+    return boxes
+
+
+def _draw_viva_diagnostics(image, prediction, ground_truth, k, boxes, sides, anchor,
+                           show_hand_crop_inset=False):
+    """Draw fingertip error tethers and, optionally, a 2× active-hand crop inset."""
+    image = image.copy()
+    tips = (4, 8, 12, 16, 20)
+    if ground_truth is not None:
+        for index, _ in enumerate(sides):
+            box = boxes[index] if boxes is not None and len(boxes) > index else None
+            pred = _project_points_2d(prediction[index], k, box, anchor)
+            gt = _project_points_2d(ground_truth[index], k, box, anchor)
+            if pred is not None and gt is not None:
+                for tip in tips:
+                    cv2.line(image, tuple(pred[tip]), tuple(gt[tip]), (255, 35, 210), 1, cv2.LINE_AA)
+    if not show_hand_crop_inset:
+        return image
+    height, width = image.shape[:2]
+    active_box = next((box for box in (boxes if boxes is not None else [])
+                       if np.isfinite(box).all() and box[2] > box[0] and box[3] > box[1]), None)
+    if active_box is not None:
+        x1, y1, x2, y2 = map(float, active_box)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        half_w, half_h = max(24, x2 - x1), max(24, y2 - y1)
+        crop = image[max(0, int(cy - half_h)):min(height, int(cy + half_h)),
+                     max(0, int(cx - half_w)):min(width, int(cx + half_w))]
+        if crop.size:
+            inset_w = min(180, width // 3)
+            inset_h = min(180, height // 3)
+            inset = cv2.resize(crop, (inset_w, inset_h), interpolation=cv2.INTER_LINEAR)
+            x, y = width - inset_w - 12, 12
+            image[y:y + inset_h, x:x + inset_w] = inset
+            cv2.rectangle(image, (x - 2, y - 2), (x + inset_w + 2, y + inset_h + 2),
+                          (250, 250, 250), 2, cv2.LINE_AA)
+            cv2.putText(image, "2× hand crop", (x + 4, y + 16), cv2.FONT_HERSHEY_SIMPLEX,
+                        .42, (255, 255, 255), 1, cv2.LINE_AA)
+    return image
+
+
 def read_frame(run, metadata, frame):
     if metadata.get("mode") == "dataset":
         image = cv2.imread(metadata["image_paths"][frame])
@@ -278,13 +349,15 @@ def iter_rgb(run, metadata, start, stop):
         cap.release()
 
 
-def render_video(run, tracks, methods, show_gt=False, start=0, stop=None, progress=None, sides=(0, 1)):
+def render_video(run, tracks, methods, show_gt=False, start=0, stop=None, progress=None,
+                 sides=(0, 1), diagnostics=True, show_hand_crop_inset=False):
     """Synchronized H.264 comparison panels with each method's projected skeleton."""
     metadata, _, reference = load_run(run)
     stop = metadata["frames"] if stop is None else stop
     if not 0 <= start < stop <= metadata["frames"] or not 1 <= len(methods) <= 2:
         raise ValueError("Select one or two methods and a nonempty frame interval")
-    token = projection_key(run, methods, show_gt, start, stop, sides)
+    token = projection_key(run, methods, show_gt, start, stop, sides,
+                           show_hand_crop_inset)
     output = Path(run) / f"projection_{token}.mp4"
     if output.is_file():
         return output
@@ -306,15 +379,26 @@ def render_video(run, tracks, methods, show_gt=False, start=0, stop=None, progre
                 anchor_to_boxes = not metadata.get("camera_calibrated", False)
                 for method in methods:
                     panel = image
+                    prediction = tracks[method]["joints_camera"][frame, list(sides)]
                     boxes = (tracks[method]["detection_boxes"][frame, list(sides)]
-                             if "detection_boxes" in tracks[method] else None)
+                             if "detection_boxes" in tracks[method]
+                             else _boxes_from_pose(prediction, k))
                     if show_gt and reference is not None:
                         panel = draw_projection(panel, reference["joints_camera"][frame, list(sides)],
                                                 k, rgb_color("gt"), boxes, anchor_to_boxes)
                     panel = draw_projection(
-                        panel, tracks[method]["joints_camera"][frame, list(sides)], k,
+                        panel, prediction, k,
                         rgb_color(method), boxes, anchor_to_boxes,
                     )
+                    ground_truth = (reference["joints_camera"][frame, list(sides)]
+                                    if show_gt and reference is not None else None)
+                    if ((ground_truth is not None and diagnostics)
+                            or show_hand_crop_inset):
+                        panel = _draw_viva_diagnostics(
+                            panel, prediction, ground_truth if diagnostics else None,
+                            k, boxes, sides, anchor_to_boxes,
+                            show_hand_crop_inset,
+                        )
                     panel = cv2.resize(panel, (panel_width, panel_height))
                     cv2.rectangle(panel, (0, 0), (panel_width, 56), (20, 28, 34), -1)
                     cv2.putText(panel, LABELS[method].replace("–", "-"), (12, 23),

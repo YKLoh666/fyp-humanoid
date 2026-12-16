@@ -11,8 +11,8 @@ DESCRIPTIONS = {
     "one_euro": "Baseline · Adapts coordinate smoothing to movement speed.",
     "shape": "Intermediate · Keeps one estimated hand shape throughout the recording.",
     "articulation": "Intermediate · Adds smoothing of whole-hand and finger rotations.",
-    "stabilized": "Foundation · Combines fixed shape, rotation smoothing and wrist smoothing.",
-    "calibrated": "Control · Adds a constant rotation fitted on training data; unrelated to camera calibration.",
+    "structured_init": "Foundation · Structured MANO hand-shape and motion initializer.",
+    "const_rot_control": "Research control · Adds a training-fitted constant rotation; unrelated to camera calibration.",
     "orientation_refined": "Component · Learns whole-hand orientation correction while preserving finger geometry.",
     "wrist_refined": "Component · Learns wrist movement correction while preserving relative hand pose.",
     "refined": "Proposed pipeline · Combines the independently selected orientation and wrist corrections.",
@@ -33,10 +33,12 @@ def footage_signature(payload, seconds, camera_settings, horizontal_fov=60., han
     return digest.hexdigest()
 
 
-def projection_key(run, methods, show_gt, start, stop, sides=(0, 1)):
+def projection_key(run, methods, show_gt, start, stop, sides=(0, 1),
+                   show_hand_crop_inset=False):
     """One identity for both rendered files and the currently displayed video."""
     reference = Path(run) / "reference.npz"
-    identity = json.dumps([methods, show_gt, start, stop, sides,
+    identity = json.dumps(["projection_v3_optional_hand_crop", methods, show_gt, start, stop,
+                           sides, show_hand_crop_inset,
                            reference.stat().st_mtime_ns if show_gt and reference.exists() else 0])
     return hashlib.sha256(identity.encode()).hexdigest()[:16]
 

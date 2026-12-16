@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
 from hand_motion._core.config import Config, MotionConfig
 from hand_motion._core.data.records import load_recording
@@ -22,19 +23,21 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("work/world_frame"))
     args = parser.parse_args()
     parameters = json.loads(args.parameters.read_text())
-    methods = ("raw", "linear", "savgol", "one_euro", "stabilized", "calibrated",
+    methods = ("raw", "linear", "savgol", "one_euro", "structured_init", "const_rot_control",
                "orientation_refined", "wrist_refined", "refined")
     missing = set(methods) - set(METHODS)
     if missing:
         raise ValueError(f"Refiner does not provide planned methods: {sorted(missing)}")
-    configs = {name: MotionConfig(**parameters.get(name, parameters.get("stabilized", {})))
+    configs = {name: MotionConfig(**parameters.get(
+        name, parameters.get("structured_init", parameters.get("stabilized", {}))
+    ))
                for name in methods}
-    checkpoints = {"calibrated": args.calibration,
+    checkpoints = {"const_rot_control": args.calibration,
                    "orientation_refined": args.policy, "wrist_refined": args.policy, "refined": args.policy}
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
     sensitivity = []
-    for path in sorted(args.sequences.glob("s*/*.npz")):
+    for path in tqdm(sorted(args.sequences.glob("s*/*.npz")), desc="world-frame recordings"):
         with np.load(path, allow_pickle=False) as pair:
             if not {"cam_R", "cam_T"}.issubset(pair.files):
                 continue
@@ -52,8 +55,8 @@ def main():
                 predictions[method] = prediction
                 validity[method] = result["valid"]
                 valid = result["valid"] & gt_valid & detected
-                pred_world = to_world(prediction, cam_R, cam_T, left=side == 0)
-                gt_world = to_world(target, cam_R, cam_T, left=side == 0)
+                pred_world = to_world(prediction, cam_R, cam_T)
+                gt_world = to_world(target, cam_R, cam_T)
                 row = {"recording": recording.key, "subject": recording.subject,
                        "side": label, "method": method, "frames": int(valid.sum())}
                 row.update({f"camera_{k}": v for k, v in wrist_metrics(prediction, target, valid).items()})
@@ -71,9 +74,9 @@ def main():
             scenarios.extend((f"scale_{scale:+.0%}", {"scale": scale}) for scale in (.98, 1.02, .95, 1.05))
             for scenario, perturbation in scenarios:
                 noisy_R, noisy_T = perturb_extrinsics(cam_R, cam_T, seed=42, **perturbation)
-                for method in ("raw", "stabilized", "refined"):
-                    pred_world = to_world(predictions[method], noisy_R, noisy_T, left=side == 0)
-                    gt_world = to_world(target, cam_R, cam_T, left=side == 0)
+                for method in ("raw", "structured_init", "refined"):
+                    pred_world = to_world(predictions[method], noisy_R, noisy_T)
+                    gt_world = to_world(target, cam_R, cam_T)
                     metrics = wrist_metrics(pred_world, gt_world,
                                             validity[method] & gt_valid & detected)
                     sensitivity.append({"recording": recording.key, "subject": recording.subject,
@@ -90,13 +93,13 @@ def main():
     subjects.to_csv(args.output / "world_frame_subjects.csv", index=False)
     summary = subjects.groupby("method", as_index=False).mean(numeric_only=True)
     summary.to_csv(args.output / "world_frame_summary.csv", index=False)
-    # Paired subject bootstrap against the stabilized initializer, deterministic seed.
+    # Paired subject bootstrap against the structured initializer, deterministic seed.
     rng = np.random.default_rng(42)
     metrics = [c for c in subjects.select_dtypes(include="number") if c != "frames"]
-    baseline = subjects[subjects.method == "stabilized"].set_index("subject")
+    baseline = subjects[subjects.method == "structured_init"].set_index("subject")
     intervals = []
     for method in methods:
-        if method == "stabilized":
+        if method == "structured_init":
             continue
         current = subjects[subjects.method == method].set_index("subject")
         common = baseline.index.intersection(current.index)
@@ -107,7 +110,7 @@ def main():
             samples = delta[rng.integers(len(delta), size=(2000, len(delta)))].mean(1)
             lo, hi = np.quantile(samples, [.025, .975])
             intervals.append({"method": method, "metric": metric, "difference": delta.mean(),
-                              "ci_2.5": lo, "ci_97.5": hi, "reference": "stabilized"})
+                              "ci_2.5": lo, "ci_97.5": hi, "reference": "structured_init"})
     pd.DataFrame(intervals).to_csv(args.output / "world_frame_paired.csv", index=False)
     pd.DataFrame(sensitivity).to_csv(args.output / "world_frame_pose_sensitivity.csv", index=False)
 

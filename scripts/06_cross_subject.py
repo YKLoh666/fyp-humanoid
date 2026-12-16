@@ -84,14 +84,14 @@ def fit_fold(folder, fold, records, args):
         fit_rotation_calibration(groups["train"], calibration, MotionConfig().min_detections)
     assert read(calibration)["training"] == [r.key for r in groups["train"]]
     if (tuning / "parameters.json").exists():
-        for method in ("savgol", "one_euro", "stabilized"):
+        for method in ("savgol", "one_euro", "structured_init"):
             assert read(tuning / method / "search.json")["validation"] == [
                 r.key for r in groups["val"]
             ]
     else:
         tune(groups["val"], MotionConfig(), tuning, args.trials)
     parameters = read(tuning / "parameters.json")
-    motion = MotionConfig(**parameters["stabilized"])
+    motion = MotionConfig(**parameters.get("structured_init", parameters.get("stabilized", {})))
     selections = {}
     for objective in ("orientation", "wrist"):
         config = NeuralConfig(objective=objective, epochs=args.epochs)
@@ -148,13 +148,15 @@ def evaluate_fold(folder, fold, records):
     assert [r.key for r in records] == policy["test_recordings"]
     parameters = read(folder / "tuning/parameters.json")
     configs = {
-        method: MotionConfig(**parameters.get(method, parameters["stabilized"]))
+        method: MotionConfig(**parameters.get(
+            method, parameters.get("structured_init", parameters.get("stabilized", {}))
+        ))
         for method in STUDY_METHODS
     }
     checkpoints = {
         method: policy_path for method in ("orientation_refined", "wrist_refined", "refined")
     }
-    checkpoints["calibrated"] = folder / "tuning/calibration.json"
+    checkpoints["const_rot_control"] = folder / "tuning/calibration.json"
     destination = folder / "eval_test"
     summarize_outputs(records, configs, destination, STUDY_METHODS, checkpoints)
     metadata = read(destination / "evaluation.json")
@@ -182,7 +184,7 @@ def aggregate(output, folds):
     summary = subjects.groupby(["method", "subset"])[numeric].mean().reset_index()
     summary.to_csv(output / "summary.csv", index=False)
     units = subjects.drop(columns="fold").rename(columns={"subject": "recording"})
-    paired_intervals(units, "stabilized").to_csv(output / "paired.csv", index=False)
+    paired_intervals(units, "structured_init").to_csv(output / "paired.csv", index=False)
     coverage = pd.read_csv(output / "coverage.csv")
     counts = coverage.groupby("method")[["gt_frames", "valid_outputs"]].sum()
     counts["coverage_percent"] = 100 * counts.valid_outputs / counts.gt_frames

@@ -35,8 +35,8 @@ config = MotionConfig()
 worst, radii = 0.0, []
 for record in load_recordings(Config().seq_dir, ("test",))[:3]:
     for side in (0, 1):
-        base = refine(record, side, config, "stabilized")
-        control = refine(record, side, config, "calibrated", CALIBRATION)
+        base = refine(record, side, config, "structured_init")
+        control = refine(record, side, config, "const_rot_control", CALIBRATION)
         if base["wrist_rotation"] is None or control["wrist_rotation"] is None:
             raise SystemExit("FAIL: no wrist_rotation in the output; the angle metric has nothing to read")
         a, b = base["wrist_rotation"], control["wrist_rotation"]

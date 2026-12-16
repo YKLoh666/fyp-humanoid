@@ -5,13 +5,15 @@ from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from hand_motion._core.constants import SIDES
-from hand_motion._core.refinement.motion import refine
+from hand_motion._core.refinement.motion import METHOD_ALIASES, refine
 from hand_motion._core.utils import atomic_savez
 
 
-def export(recording, config, destination, method="stabilized", checkpoint=None):
+def export(recording, config, destination, method="structured_init", checkpoint=None):
+    method = METHOD_ALIASES.get(method, method)
     outputs = [refine(recording, s, config, method, checkpoint) for s in range(2)]
     joints = np.stack([o["joints"] for o in outputs], 1)
     valid = np.stack([o["valid"] for o in outputs], 1)
@@ -28,11 +30,22 @@ def export(recording, config, destination, method="stabilized", checkpoint=None)
         "frame_indices": recording.frame_indices,
         "timestamps": recording.timestamps,
     }
+    root_rotation = np.full((len(recording.raw), 2, 3, 3), np.nan)
+    for side, output in enumerate(outputs):
+        if output["rotations"] is not None:
+            root_rotation[:, side] = output["rotations"][:, 0]
+        elif method == "raw" and recording.pose is not None and recording.crop_rotations is not None:
+            mirror = np.diag([-1., 1., 1.]) if side == 0 else np.eye(3)
+            local = Rotation.from_rotvec(recording.pose[:, side, 0]).as_matrix()
+            crop = recording.crop_rotations[:, side]
+            root_rotation[:, side] = mirror @ (crop @ mirror @ local @ mirror) @ mirror
+    root_rotation[~valid] = np.nan
+    arrays["root_rotation_camera_canonical"] = root_rotation
     if method in (
         "shape",
         "articulation",
-        "stabilized",
-        "calibrated",
+        "structured_init",
+        "const_rot_control",
         "orientation_refined",
         "wrist_refined",
         "refined",

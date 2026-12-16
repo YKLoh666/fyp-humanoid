@@ -1,6 +1,6 @@
 import numpy as np
 
-from demo.views import pose_sequence_html, pose_sequence_plot
+from demo.views import diagnostic_figures, pose_sequence_html, pose_sequence_plot, support_states
 from hand_motion._core.demo.demonstration import _anchor_pixels_to_box
 
 
@@ -30,3 +30,49 @@ def test_pose_sequence_has_playback_slider_and_solid_hand_traces():
     assert figure.data[0].line.dash in (None, "solid")
     assert figure.data[0].marker.symbol == "diamond"
     assert figure.data[1].marker.symbol == "circle"
+
+
+def test_support_timeline_keeps_hand_states_separate():
+    states = support_states(
+        [0., 1 / 30, 2 / 30],
+        [[True, True], [False, True], [False, False]],
+        [[False, False], [True, False], [False, False]],
+        [[True, True], [True, True], [False, True]],
+        np.array([[[False], [False]], [[True], [False]], [[False], [True]]]),
+    )
+    assert states[0]["left"]["state"] == "detected"
+    assert states[1]["left"]["state"] == "gap-filled"
+    assert states[1]["left"]["occluded"]
+    assert states[1]["right"]["state"] == "detected"
+    assert states[2]["left"]["state"] == "unsupported"
+    assert states[2]["right"]["state"] == "unsupported"
+
+
+def test_support_timeline_rejects_misaligned_masks():
+    with np.testing.assert_raises_regex(ValueError, "shape"):
+        support_states([0., .03], [[True, False]], [[False, False]],
+                       [[True, True], [True, True]])
+
+
+def test_motion_diagnostics_separate_orientation_error_from_speed():
+    frames = 4
+    timestamps = np.arange(frames) / 30
+    joints = np.zeros((frames, 2, 21, 3))
+    joints[..., 2] = .5
+    joints[:, :, 0, 0] = np.arange(frames)[:, None] * .01
+    rotations = np.broadcast_to(np.eye(3), (frames, 2, 3, 3)).copy()
+    track = {
+        "joints_camera": joints,
+        "root_rotation_camera_canonical": rotations,
+    }
+    reference = {
+        "root_rotation_camera_canonical": rotations,
+        "joints_camera": joints,
+    }
+    angle, speed = diagnostic_figures(
+        {"raw": track, "refined": track}, timestamps, 0, reference)
+    assert [trace.name for trace in angle.data] == ["Original WiLoR", "Combined refinement"]
+    assert "yaxis2" not in angle.layout.to_plotly_json()
+    assert [trace.name for trace in speed.data] == [
+        "Original WiLoR", "Combined refinement", "Ground truth",
+    ]

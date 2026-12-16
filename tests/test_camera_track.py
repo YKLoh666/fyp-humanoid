@@ -1,10 +1,12 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from hand_motion._core.demo.camera_track import (
     attach_world_frame,
+    convention_check,
     load_camera_track,
     pose_at,
     to_camera_profile,
@@ -98,5 +100,48 @@ def test_camera_settings_conflicts_and_tracker_identity():
         CameraSettings(sync_offset_s=1.1)
     base = footage_signature(b"video", 5, None)
     assert footage_signature(b"video", 5, None, camera_track=b"track") != base
+
+
+def test_convention_check_warns_for_world_to_camera_opencv_pose():
+    document = {
+        "width": 640,
+        "height": 480,
+        "lens": [[0, 500, 500, 320, 240]],
+        "frames": [
+            [frame * 33.333, 1, 0, 0, 0, 0, 0, 0, 1]
+            for frame in range(20)
+        ],
+        "points": np.tile([0.0, 0.0, 2.0], (107, 1)).tolist(),
+    }
+    result = convention_check(json.dumps(document))
+    assert result["scores"]["world_to_camera/OpenCV"] == 107
+    assert result["warning"] is not None
+
+
+def test_convention_check_ignores_static_false_rival_score():
+    translation_z = np.linspace(2.2, 4.0, 41)
+    document = {
+        "width": 640,
+        "height": 480,
+        "lens": [[0, 500, 500, 320, 240]],
+        "frames": [
+            [frame * 33.333, 1, 0, 0, z, 0, 0, 0, 1]
+            for frame, z in enumerate(translation_z)
+        ],
+        "points": np.column_stack(
+            [np.linspace(-0.4, 0.4, 834), np.zeros(834), np.full(834, 1.8)]
+        ).tolist(),
+    }
+    result = convention_check(json.dumps(document))
+    assert result["scores"]["camera_to_world/OpenGL"] == 834
+    assert result["scores"]["world_to_camera/OpenCV"] == 834
+    assert result["warning"] is None
+
+
+def test_convention_check_real_tracker_fixture():
+    fixture = Path(__file__).parent / "data/track_1.json"
+    result = convention_check(fixture)
+    assert result["warning"] is None
+    assert result["scores"]["camera_to_world/OpenGL"] == 118
     assert footage_signature(b"video", 5, None, camera_track=b"track", sync_offset_s=.1) != \
         footage_signature(b"video", 5, None, camera_track=b"track", sync_offset_s=0.)

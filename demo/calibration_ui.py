@@ -81,6 +81,20 @@ def render_calibration():
         (st.success if feedback[0] else st.info)(feedback[1])
     st.progress(min(len(samples) / MIN_VIEWS, 1.),
                 f"{len(samples)} accepted views · collect at least {MIN_VIEWS}")
+    if samples and st.session_state.get("board_source"):
+        width, height = st.session_state["board_source"][1:]
+        centres = np.asarray([np.asarray(s["corners"]).reshape(-1, 2).mean(axis=0)
+                              for s in samples]) / [width, height]
+        occupied = {(min(2, int(y * 3)), min(2, int(x * 3))) for x, y in centres}
+        st.write("**Spatial coverage · move the board toward unfilled cells**")
+        for row, y in enumerate((0, 1, 2)):
+            grid = st.columns(3)
+            for col, x in enumerate((0, 1, 2)):
+                cell = grid[col]
+                cell.markdown(("🟩" if (y, x) in occupied else "⬜") +
+                              f"  {'Top' if y == 0 else 'Centre' if y == 1 else 'Bottom'} · "
+                              f"{'Left' if x == 0 else 'Centre' if x == 1 else 'Right'}")
+        st.caption(f"{len(occupied)}/9 image regions represented. Include tilted views in both directions as well as varied board distances.")
     if samples:
         st.image(samples[-1]["preview"], caption="Last accepted view · detected corners", width=360)
         remove, clear = st.columns(2)
@@ -110,7 +124,10 @@ def render_calibration():
     profile = st.session_state.get("board_fit")
     if profile:
         fit = profile["calibration"]
-        st.metric("Reprojection fit error", f"{fit['rms_pixels']:.2f} pixels")
+        error = fit["rms_pixels"]
+        st.metric("Reprojection fit error", f"{error:.2f} pixels",
+                  "Usable" if error < 1 else "Review" if error <= 3 else "Rejected",
+                  border=True)
         st.caption("This measures how closely the fitted camera reprojects the board corners. "
                    "It does not measure hand-tracking or depth accuracy.")
         if fit["status"] == "review":

@@ -85,9 +85,12 @@ class RefinementSettings:
     motion: MotionConfig | None = None
 
     def __post_init__(self):
+        aliases = {"stabilized": "structured_init", "calibrated": "const_rot_control"}
+        if self.method in aliases:
+            object.__setattr__(self, "method", aliases[self.method])
         supported = {
             "raw", "linear", "savgol", "one_euro", "shape", "articulation",
-            "stabilized", "calibrated", "orientation_refined", "wrist_refined", "refined",
+            "structured_init", "const_rot_control", "orientation_refined", "wrist_refined", "refined",
         }
         if self.method not in supported:
             raise ValueError(f"method must be one of {sorted(supported)}")

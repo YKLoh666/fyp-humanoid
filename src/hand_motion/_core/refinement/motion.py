@@ -25,9 +25,10 @@ METHODS = (
     "one_euro",
     "shape",
     "articulation",
-    "stabilized",
-    "calibrated",
+    "structured_init",
+    "const_rot_control",
 )
+METHOD_ALIASES = {"stabilized": "structured_init", "calibrated": "const_rot_control"}
 
 
 def robust_smooth(values, weights, strength, delta, iterations):
@@ -135,16 +136,17 @@ def euro(values, fps, cutoff, beta):
     return output
 
 
-def refine(recording, side, config, method="stabilized", checkpoint=None):
+def refine(recording, side, config, method="structured_init", checkpoint=None):
+    method = METHOD_ALIASES.get(method, method)
     if method not in METHODS:
         raise ValueError(f"unknown method {method}")
     if method in ("orientation_refined", "wrist_refined", "refined"):
         from hand_motion._core.refinement.pipeline import predict_pipeline
 
         return predict_pipeline(recording, side, config, method, checkpoint)
-    if method == "calibrated":
+    if method == "const_rot_control":
         if checkpoint is None:
-            raise ValueError("calibrated requires a training-fitted rotation file")
+            raise ValueError("const_rot_control requires a training-fitted rotation file")
         saved = json.loads(Path(checkpoint).read_text())
         matrix = np.asarray(saved["rotations_row_vectors"][side])
         if (
@@ -153,7 +155,7 @@ def refine(recording, side, config, method="stabilized", checkpoint=None):
             or not np.isclose(np.linalg.det(matrix), 1)
         ):
             raise ValueError("calibration must be a proper rotation")
-        result = refine(recording, side, config, "stabilized")
+        result = refine(recording, side, config, "structured_init")
         joints = result["joints"]
         result["joints"] = (joints - joints[:, :1]) @ matrix + joints[:, :1]
         if result["rotations"] is not None:
@@ -228,7 +230,7 @@ def refine(recording, side, config, method="stabilized", checkpoint=None):
     wrist = initialized[:, 0].copy()
     for a, b in runs(valid):
         weights = confidence[a:b] * available[a:b]
-        if method in ("articulation", "stabilized"):
+        if method in ("articulation", "structured_init"):
             for j in range(16):
                 rotations[a:b, j] = project_rotations(
                     robust_smooth(
@@ -239,7 +241,7 @@ def refine(recording, side, config, method="stabilized", checkpoint=None):
                         config.iterations,
                     )
                 )
-        if method == "stabilized":
+        if method == "structured_init":
             representation = np.column_stack(
                 (wrist[a:b, :2] / wrist[a:b, 2:3], np.log(wrist[a:b, 2]))
             )
@@ -259,7 +261,7 @@ def refine(recording, side, config, method="stabilized", checkpoint=None):
             )
             z = np.exp(np.clip(representation[:, 2], -10, 10))
             wrist[a:b] = np.column_stack((representation[:, :2] * z[:, None], z))
-    # Missing outputs use interpolation of stabilized detections only.
+    # Missing outputs use interpolation of the detected poses only.
     rotations = interpolate_rotations(rotations, available)
     wrist = interpolate(wrist, available)
     # Camera-aligned global rotation -> canonical MANO root. Crop correction is already included.
