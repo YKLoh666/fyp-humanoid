@@ -3,31 +3,48 @@
 import json
 import pickle
 import time
+import traceback
+import zipfile
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
-import traceback
-
-from hand_motion._core.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
-from hand_motion._core.data.arctic.gt import build_mano_layers, canonical_bone_lengths, gt_world_joints
+from hand_motion._core.constants import FINGERTIP_INDICES, MANO_EDGES, SIDES
+from hand_motion._core.data.arctic.discovery import (
+    discover_sequences,
+    freeze_splits,
+    select_sequences,
+)
+from hand_motion._core.data.arctic.gt import (
+    build_mano_layers,
+    canonical_bone_lengths,
+    gt_world_joints,
+)
 from hand_motion._core.data.arctic.objects import load_object_sequence
-from hand_motion._core.constants import SIDES, MANO_EDGES, FINGERTIP_INDICES
 from hand_motion._core.data.diagnostics import side_stats
 from hand_motion._core.data.extract import extract_arrays
+from hand_motion._core.data.visibility import mine_visibility_masks, visibility_arrays
+from hand_motion._core.data.wilor import (
+    LazyPipe,
+    get_device,
+    infer_frame,
+    iter_frames,
+    run_wilor_seq,
+)
 from hand_motion._core.geometry import (
-    cam_to_world, scaled_intrinsics, world_to_cam,
-    rotation_matrix_to_6d, axis_angle_to_matrix,
+    axis_angle_to_matrix,
+    cam_to_world,
     estimate_wrist_rotation_from_joints,
+    rotation_matrix_to_6d,
+    scaled_intrinsics,
+    world_to_cam,
 )
 from hand_motion._core.utils import atomic_savez, cached
-from hand_motion._core.data.visibility import mine_visibility_masks, visibility_arrays
-from hand_motion._core.data.wilor import LazyPipe, get_device, infer_frame, iter_frames, run_wilor_seq
 
 
-# ------------------------------------------------------------------ paths
 def out_path(cfg, seq):
     return cfg.seq_dir / seq.subject / f"{seq.name}.npz"
 
@@ -37,8 +54,12 @@ def det_cache_path(cfg, seq):
 
 
 def det_meta(cfg, seq, n):
-    return dict(img_dir=str(seq.img_dir), n=n,
-                hand_conf=cfg.hand_conf, dtype=cfg.wilor_dtype)
+    return {
+        "img_dir": str(seq.img_dir),
+        "n": n,
+        "hand_conf": cfg.hand_conf,
+        "dtype": cfg.wilor_dtype,
+    }
 
 
 def is_done(cfg, seq):
@@ -55,14 +76,13 @@ def is_done(cfg, seq):
                 and "frame_indices" in z
                 and "annotation_indices" in z
             )
-    except Exception:
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
         return False
 
 
 SCHEMA_VERSION = 5
 
 
-# ------------------------------------------------------------------ wrist helpers
 def _gt_wrist_pose(gt_side, n):
     """GT wrist (joint 0) rotation from MANO global_orient.
 
@@ -71,8 +91,8 @@ def _gt_wrist_pose(gt_side, n):
     `pose[:, 0]` here (as a previous version did) silently picks up the
     thumb-base rotation instead — same shape, wrong semantics.
     """
-    rot = np.asarray(gt_side["rot"])[:n].reshape(n, 3)   # (n,3) axis-angle
-    return axis_angle_to_matrix(rot)                     # (n,3,3)
+    rot = np.asarray(gt_side["rot"])[:n].reshape(n, 3)  # (n,3) axis-angle
+    return axis_angle_to_matrix(rot)  # (n,3,3)
 
 
 def _pred_wrist_pose(pred_side, n):
@@ -87,7 +107,8 @@ def _pred_wrist_pose(pred_side, n):
 def _peek_image_size(img_dir):
     """Read one full-resolution image for its exact W×H (including odd dimensions)."""
     import cv2
-    first = sorted(img_dir.glob("*.jpg"))[0]
+
+    first = min(img_dir.glob("*.jpg"))
 
     img = cv2.imread(str(first))
     if img is None:
@@ -108,29 +129,32 @@ def _contralateral_verts(layers, gt, R, T, n, cfg, chunk=256):
         layer = layers[other]
         g = gt[other]
 
-        rot   = torch.as_tensor(np.asarray(g["rot"])[:n],   dtype=torch.float32)
-        pose  = torch.as_tensor(np.asarray(g["pose"])[:n],  dtype=torch.float32)
+        rot = torch.as_tensor(np.asarray(g["rot"])[:n], dtype=torch.float32)
+        pose = torch.as_tensor(np.asarray(g["pose"])[:n], dtype=torch.float32)
         trans = torch.as_tensor(np.asarray(g["trans"])[:n], dtype=torch.float32)
-        betas = torch.as_tensor(np.asarray(g["shape"]),     dtype=torch.float32)
+        betas = torch.as_tensor(np.asarray(g["shape"]), dtype=torch.float32)
 
         verts_w = []
         with torch.no_grad():
             for a in range(0, n, chunk):
                 b = min(a + chunk, n)
-                o = layer(global_orient=rot[a:b], hand_pose=pose[a:b],
-                          betas=betas.expand(b - a, -1), transl=trans[a:b])
+                o = layer(
+                    global_orient=rot[a:b],
+                    hand_pose=pose[a:b],
+                    betas=betas.expand(b - a, -1),
+                    transl=trans[a:b],
+                )
                 verts_w.append(o.vertices.cpu().numpy())
-        verts_w = np.concatenate(verts_w, axis=0)                # (n, 778, 3) metres
-        out[s]  = world_to_cam(verts_w, R, T, cfg.extrinsics_mode)
+        verts_w = np.concatenate(verts_w, axis=0)  # (n, 778, 3) metres
+        out[s] = world_to_cam(verts_w, R, T, cfg.extrinsics_mode)
     return out
 
 
-# ------------------------------------------------------------------ one sequence
 def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
     t = {"start": time.perf_counter()}
     ego = np.load(seq.ego_p, allow_pickle=True).item()
-    gt  = np.load(seq.mano_p, allow_pickle=True).item()
-    K   = scaled_intrinsics(ego, cfg.ego_scale)
+    gt = np.load(seq.mano_p, allow_pickle=True).item()
+    K = scaled_intrinsics(ego, cfg.ego_scale)
     W, H = _peek_image_size(seq.img_dir)
 
     n_gt, n_ego = len(gt["right"]["rot"]), len(ego["R_k_cam_np"])
@@ -158,13 +182,16 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
         with path.open("rb") as handle:
             blob = pickle.load(handle)
         if blob.get("meta") != det_meta(cfg, seq, n) or len(blob.get("data", [])) != n:
-            raise ValueError(f"{seq.key}: prediction cache metadata/count mismatch; cache-only prohibits inference")
+            raise ValueError(
+                f"{seq.key}: prediction cache metadata/count mismatch; cache-only prohibits inference"
+            )
         dets = blob["data"]
     else:
-        dets = cached(det_cache_path(cfg, seq),
-                      lambda: run_wilor_seq(lazy_pipe.get(), paths,
-                                            cfg.hand_conf, cfg.prefetch, pbar),
-                      det_meta(cfg, seq, n))
+        dets = cached(
+            det_cache_path(cfg, seq),
+            lambda: run_wilor_seq(lazy_pipe.get(), paths, cfg.hand_conf, cfg.prefetch, pbar),
+            det_meta(cfg, seq, n),
+        )
     t["infer"] = time.perf_counter()
 
     R = np.asarray(ego["R_k_cam_np"], np.float64)[indices].reshape(n, 3, 3)
@@ -175,60 +202,61 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
     obj_seq = None
     contra = dict.fromkeys(SIDES)
     if cfg.mine_mesh_occlusion:
+        # Mesh-derived visibility is optional and must not block pair generation.
         try:
             obj_seq = load_object_sequence(seq, n, R, T, cfg, indices=indices)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             warn.append(f"object mesh unavailable: {e!r}")
         if obj_seq is None:
             warn.append("object mesh missing → object occlusion disabled")
         try:
             contra = _contralateral_verts(layers, gt, R, T, n, cfg)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             warn.append(f"contralateral verts unavailable: {e!r}")
 
-    # canonical template bone lengths (identical for every sequence)
     canon_bl = canonical_bone_lengths(layers["right"])
 
     arrays, rows = {}, []
     for s in SIDES:
-        gw = gt_world_joints(layers[s], gt[s], n)                     # world
-        gc = world_to_cam(gw, R, T, cfg.extrinsics_mode)              # cam
+        gw = gt_world_joints(layers[s], gt[s], n)  # world
+        gc = world_to_cam(gw, R, T, cfg.extrinsics_mode)  # cam
         gc[~np.isfinite(gc).all(axis=(1, 2))] = np.nan
 
-        # ---- GT wrist pose
         gt_R_w = _gt_wrist_pose(gt[s], n)
         gt_R_w = gt_R_w / np.clip(np.linalg.norm(gt_R_w, axis=-1, keepdims=True), 1e-9, None)
         gt_p_w = gw[:, 0]
 
-        # ---- Pred wrist pose
         pred_R_c = _pred_wrist_pose(pred[s], n)
         pred_p_c = pred[s]["joints_cam"][:, 0]
 
-        # ---- Mine M_t
         M, src = mine_visibility_masks(
-            gc, K, W, H,
+            gc,
+            K,
+            W,
+            H,
             obj_seq=obj_seq,
             contralateral_verts_cam=contra.get(s),
             mine_mesh_occlusion=cfg.mine_mesh_occlusion,
             mano_dir=cfg.mano_dir,
         )
 
-        # ---- arrays
-        arrays[f"{s}_gt_world"]         = gw
-        arrays[f"{s}_gt_cam"]           = gc
+        arrays[f"{s}_gt_world"] = gw
+        arrays[f"{s}_gt_cam"] = gc
         arrays[f"{s}_gt_wrist_p_world"] = gt_p_w
         arrays[f"{s}_gt_wrist_R_world"] = gt_R_w
         arrays[f"{s}_gt_wrist_r6_world"] = rotation_matrix_to_6d(gt_R_w).astype(np.float32)
-        arrays[f"{s}_gt_pose_abs"]      = (np.asarray(gt[s]["pose"])[:n].reshape(n, 45)
-                                            + means[s]).reshape(n, 15, 3).astype(np.float32)
-        arrays[f"{s}_gt_betas"]         = np.asarray(gt[s]["shape"]).astype(np.float32)
-        arrays[f"{s}_pred_world"]       = cam_to_world(pred[s]["joints_cam"], R, T,
-                                                       cfg.extrinsics_mode)
-        arrays[f"{s}_pred_cam"]         = pred[s]["joints_cam"].astype(np.float32)
+        arrays[f"{s}_gt_pose_abs"] = (
+            (np.asarray(gt[s]["pose"])[:n].reshape(n, 45) + means[s])
+            .reshape(n, 15, 3)
+            .astype(np.float32)
+        )
+        arrays[f"{s}_gt_betas"] = np.asarray(gt[s]["shape"]).astype(np.float32)
+        arrays[f"{s}_pred_world"] = cam_to_world(pred[s]["joints_cam"], R, T, cfg.extrinsics_mode)
+        arrays[f"{s}_pred_cam"] = pred[s]["joints_cam"].astype(np.float32)
         arrays[f"{s}_pred_wrist_p_cam"] = pred_p_c.astype(np.float32)
         arrays[f"{s}_pred_wrist_R_cam"] = pred_R_c.astype(np.float32)
         arrays[f"{s}_pred_wrist_r6_cam"] = rotation_matrix_to_6d(pred_R_c).astype(np.float32)
-        arrays[f"{s}_valid"]            = np.isfinite(pred[s]["joints_cam"]).all(axis=(1, 2))
+        arrays[f"{s}_valid"] = np.isfinite(pred[s]["joints_cam"]).all(axis=(1, 2))
         arrays.update(visibility_arrays(s, M, src))
 
         # preserve the rest of the raw pred dict (head, hand pose, ...)
@@ -236,17 +264,24 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
             if k != "joints_cam":
                 arrays[f"{s}_pred_{k}"] = v
 
-        rows.append(dict(
-            subject=seq.subject, seq=seq.name, split=seq.split, side=s,
-            mask_rate=float(1.0 - M.mean()),
-            **side_stats(pred[s]["joints_cam"], gc),
-        ))
+        rows.append(
+            dict(
+                subject=seq.subject,
+                seq=seq.name,
+                split=seq.split,
+                side=s,
+                mask_rate=float(1.0 - M.mean()),
+                **side_stats(pred[s]["joints_cam"], gc),
+            )
+        )
     t["gt"] = time.perf_counter()
 
-    # ---- shared
     arrays.update(
-        cam_R=R, cam_T=T, K=K,
-        frame_indices=frame_ids, annotation_indices=indices,
+        cam_R=R,
+        cam_T=T,
+        K=K,
+        frame_indices=frame_ids,
+        annotation_indices=indices,
         timestamps=(frame_ids - frame_ids[0]) / cfg.fps,
         img_wh=np.array([W, H], np.int64),
         fps=np.int64(cfg.fps),
@@ -255,48 +290,60 @@ def process_sequence(cfg, seq, lazy_pipe, layers, means, pbar=None):
         fingertip_idx=np.asarray(FINGERTIP_INDICES, np.int64),
     )
 
-    meta = dict(
-        subject=seq.subject, seq=seq.name, split=seq.split, n=n,
-        schema_version=SCHEMA_VERSION, coordinate_system="camera", unit="metre",
-        joint_order="openpose21",
-        pipeline_hash=cfg.pipeline_hash(),
-        config={k: str(v) for k, v in cfg.__dict__.items()},
-        view_type=cfg.view_type, ioi_offset=offset, alignment="filename minus ioi_offset",
-        has_object=obj_seq is not None,
-        warnings=warn,
-    )
+    meta = {
+        "subject": seq.subject,
+        "seq": seq.name,
+        "split": seq.split,
+        "n": n,
+        "schema_version": SCHEMA_VERSION,
+        "coordinate_system": "camera",
+        "unit": "metre",
+        "joint_order": "openpose21",
+        "pipeline_hash": cfg.pipeline_hash(),
+        "config": {k: str(v) for k, v in cfg.__dict__.items()},
+        "view_type": cfg.view_type,
+        "ioi_offset": offset,
+        "alignment": "filename minus ioi_offset",
+        "has_object": obj_seq is not None,
+        "warnings": warn,
+    }
     p = out_path(cfg, seq)
     p.parent.mkdir(parents=True, exist_ok=True)
     atomic_savez(p, meta=json.dumps(meta), **arrays)
     t["save"] = time.perf_counter()
 
     ks = list(t)
-    tqdm.write(f"[time] {seq.key} {n} fr: "
-               + " ".join(f"{b}={t[b] - t[a]:.0f}s" for a, b in zip(ks, ks[1:])))
+    tqdm.write(
+        f"[time] {seq.key} {n} fr: " + " ".join(f"{b}={t[b] - t[a]:.0f}s" for a, b in pairwise(ks))
+    )
     return rows, warn
 
-# ------------------------------------------------------------------ time estimate + full run
+
 def benchmark_fps(lazy_pipe, seq, cfg, warmup=5):
     """Frames/s of detector + ViT (+ disk), timed on the middle of a sequence."""
     paths = sorted(seq.img_dir.glob("*.jpg"))
     a = len(paths) // 3
-    paths = paths[a: a + cfg.bench_frames + warmup]
+    paths = paths[a : a + cfg.bench_frames + warmup]
     pipe, t0, k = lazy_pipe.get(), None, 0
     sync = torch.cuda.synchronize if get_device().type == "cuda" else (lambda: None)
     for i, frame in enumerate(iter_frames(paths, cfg.prefetch)):
         if i == warmup:
-            sync(); t0 = time.perf_counter()
+            sync()
+            t0 = time.perf_counter()
         infer_frame(pipe, frame, cfg.hand_conf)
         k += i >= warmup
     sync()
     return k / (time.perf_counter() - t0)
+
 
 def run_all(cfg):
     seqs, problems = discover_sequences(cfg)
     for key, why in problems:
         print(f"[skip] {key}: {why}")
     if not seqs:
-        raise ValueError(f"no ARCTIC recordings found under {cfg.data_root} for the selected subjects")
+        raise ValueError(
+            f"no ARCTIC recordings found under {cfg.data_root} for the selected subjects"
+        )
     freeze_splits(cfg, seqs)
 
     n_found = len(seqs)
@@ -312,14 +359,21 @@ def run_all(cfg):
     need_infer = [q for q in todo if not det_cache_path(cfg, q).exists()]
     frames_todo = sum(q.n_img for q in need_infer)
 
-    summary = (pd.DataFrame([dict(split=q.split, subject=q.subject, frames=q.n_img) for q in seqs])
-               .groupby(["split", "subject"]).agg(seqs=("frames", "size"), frames=("frames", "sum")))
+    summary = (
+        pd.DataFrame([{"split": q.split, "subject": q.subject, "frames": q.n_img} for q in seqs])
+        .groupby(["split", "subject"])
+        .agg(seqs=("frames", "size"), frames=("frames", "sum"))
+    )
     i, m = cfg.shard
-    print(f"{n_found} sequences found locally -> {len(seqs)} selected "
-          f"(cap {cfg.cap_per_subject}, max_seqs {cfg.max_seqs}, shard {i + 1}/{m}), "
-          f"{sum(q.n_img for q in seqs):,} frames\n{summary}")
-    print(f"to process: {len(todo)} sequences; "
-          f"WiLoR inference needed for {len(need_infer)} ({frames_todo:,} frames)")
+    print(
+        f"{n_found} sequences found locally -> {len(seqs)} selected "
+        f"(cap {cfg.cap_per_subject}, max_seqs {cfg.max_seqs}, shard {i + 1}/{m}), "
+        f"{sum(q.n_img for q in seqs):,} frames\n{summary}"
+    )
+    print(
+        f"to process: {len(todo)} sequences; "
+        f"WiLoR inference needed for {len(need_infer)} ({frames_todo:,} frames)"
+    )
     if not todo:
         print("Nothing to do.")
         return [], []
@@ -327,9 +381,11 @@ def run_all(cfg):
     lazy = LazyPipe(cfg.wilor_dtype)
     if need_infer:
         fps = benchmark_fps(lazy, need_infer[0], cfg)
-        print(f"measured {fps:.1f} frames/s on {get_device()} -> "
-              f"estimated inference time {frames_todo / fps / 3600:.2f} h "
-              f"(MANO GT and file writing add some on top)")
+        print(
+            f"measured {fps:.1f} frames/s on {get_device()} -> "
+            f"estimated inference time {frames_todo / fps / 3600:.2f} h "
+            f"(MANO GT and file writing add some on top)"
+        )
 
     layers, means = build_mano_layers(cfg.mano_dir)
     all_rows, failures = [], []
@@ -343,9 +399,9 @@ def run_all(cfg):
                     all_rows += rows
                     for w in warn:
                         tqdm.write(f"[warn] {seq.key}: {w}")
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001
+                    # Continue after a recording failure and retain its traceback for diagnosis.
                     failures.append((seq.key, repr(e)))
-                    # Print the stack too
                     tqdm.write(f"[FAIL] {seq.key}: {e!r}\n{traceback.format_exc()}")
                 pbar.update(1)
                 tqdm.write(f"[seq] {seq.key} {time.perf_counter() - t0:.1f}s")

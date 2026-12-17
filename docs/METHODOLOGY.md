@@ -2,14 +2,14 @@
 
 ## Aim and objectives
 
-Develop an offline refinement method that improves the spatial accuracy and temporal fidelity of frozen WiLoR-mini hand-motion predictions for downstream motion retargeting.
+Develop an offline refinement method that improves the spatial accuracy and temporal fidelity of frozen WiLoR-mini hand-motion predictions for stable hand-motion trajectories.
 
 1. Improve whole-hand orientation and wrist-relative joint-position accuracy.
 2. Preserve stabilized finger geometry, assessed using aperture and palm-frame fingertip errors.
 3. Improve wrist movement fidelity while preserving movement amplitude and timing.
 4. Evaluate the assembled method on a subject excluded from training and checkpoint selection.
 
-The research question is whether refinement improves hand-pose accuracy and wrist movement over tuned temporal smoothing while preserving stabilized finger geometry. Retargeter training and robot performance are outside this study.
+The research question is whether refinement improves hand-pose accuracy and wrist movement over tuned temporal smoothing while preserving stabilized finger geometry. The study evaluates hand-pose accuracy and temporal stability, not downstream task performance.
 
 ## Data and splits
 
@@ -91,7 +91,7 @@ The palm frame uses the wrist-to-middle-base direction and the orthogonalized li
 
 Compare recording-paired differences against the structured initializer using 2,000 bootstrap draws with seed 42. These intervals describe variation among the evaluated recordings and do not establish generalization to a population of subjects.
 
-Lower acceleration magnitude alone can reflect excessive smoothing. Interpret acceleration error alongside displacement, speed and timing. Aperture and fingertip accuracy are input-quality measures for retargeting. Successful contact and robot grasping require separate evaluation.
+Lower acceleration magnitude alone can reflect excessive smoothing. Interpret acceleration error alongside displacement, speed and timing. Aperture and fingertip accuracy measure hand geometry, not task success.
 
 Development findings motivated preserving stabilized finger articulation while learning whole-hand orientation and wrist movement. The final run evaluates this assembled method on s06. Report movement suppression, aperture preservation and initializer selections explicitly. This evaluation remains exploratory because s06 informed earlier development.
 

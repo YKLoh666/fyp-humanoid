@@ -20,7 +20,9 @@ class LazyPipe:
     def get(self):
         if self._pipe is None:
             import torch
-            from wilor_mini.pipelines.wilor_hand_pose3d_estimation_pipeline import WiLorHandPose3dEstimationPipeline
+            from wilor_mini.pipelines.wilor_hand_pose3d_estimation_pipeline import (
+                WiLorHandPose3dEstimationPipeline,
+            )
             self._pipe = WiLorHandPose3dEstimationPipeline(
                 device=get_device(), dtype=getattr(torch, self.dtype), verbose=False)
         return self._pipe

@@ -4,26 +4,23 @@ This helper does not train models or modify policy files. Outputs go under
 work/report_additions/placeholders/ and docs/report_figures/.
 """
 
+import argparse
 import json
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from PIL import Image
 from scipy.spatial.transform import Rotation
 from tqdm.auto import tqdm
 
-from hand_motion._core.config import Config, MotionConfig
+from hand_motion._core.config import MotionConfig
 from hand_motion._core.data import load_recording, supported
 from hand_motion._core.data.visibility import occlusion_groups
 from hand_motion._core.evaluation.metrics import root_orientation_error_deg
 from hand_motion._core.refinement.motion import refine
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "work/report_additions/placeholders"
 
 
@@ -32,8 +29,14 @@ def dataset_coverage(files):
         side: {
             key: 0
             for key in (
-                "gt_frames", "detected_frames", "supported_frames", "gap_runs",
-                "eligible_tracks", "clear_detected", "occluded_detected", "unknown_detected",
+                "gt_frames",
+                "detected_frames",
+                "supported_frames",
+                "gap_runs",
+                "eligible_tracks",
+                "clear_detected",
+                "occluded_detected",
+                "unknown_detected",
             )
         }
         for side in (0, 1)
@@ -106,8 +109,7 @@ def seed42_root_angles():
         for fold, path in enumerate(cached, start=1):
             frame = pd.read_csv(path)
             frame = frame[
-                (frame.subset == "detected")
-                & frame.method.isin(("structured_init", "refined"))
+                (frame.subset == "detected") & frame.method.isin(("structured_init", "refined"))
             ]
             subjects = frame.groupby(["subject", "method"], as_index=False)[
                 "root_orientation_deg"
@@ -117,21 +119,25 @@ def seed42_root_angles():
             subjects.to_csv(OUT / f"seed42_fold_{fold}_subjects.csv", index=False)
             fold_subject_rows.extend(subjects.to_dict("records"))
             for method, values in subjects.groupby("method").root_orientation_deg:
-                fold_rows.append({
-                    "fold": fold,
-                    "method": method,
-                    "subjects": int(values.notna().sum()),
-                    "root_orientation_deg": float(values.mean()),
-                })
+                fold_rows.append(
+                    {
+                        "fold": fold,
+                        "method": method,
+                        "subjects": int(values.notna().sum()),
+                        "root_orientation_deg": float(values.mean()),
+                    }
+                )
         subjects = pd.DataFrame(fold_subject_rows)
         subjects.to_csv(OUT / "seed42_fold_subjects.csv", index=False)
         pd.DataFrame(fold_rows).to_csv(OUT / "seed42_root_angle_folds.csv", index=False)
         by_method = subjects.groupby("method").root_orientation_deg.mean()
         initializer, refined = float(by_method["structured_init"]), float(by_method["refined"])
-        pd.DataFrame([
-            {"method": "structured_init", "root_orientation_deg": initializer},
-            {"method": "refined", "root_orientation_deg": refined},
-        ]).to_csv(OUT / "root_angle_macro.csv", index=False)
+        pd.DataFrame(
+            [
+                {"method": "structured_init", "root_orientation_deg": initializer},
+                {"method": "refined", "root_orientation_deg": refined},
+            ]
+        ).to_csv(OUT / "root_angle_macro.csv", index=False)
         return initializer, refined, refined - initializer
 
     files = {f"{p.parent.name}/{p.stem}": p for p in (ROOT / "work/seqs").glob("s*/*.npz")}
@@ -157,11 +163,16 @@ def seed42_root_angles():
                 if side == 0:
                     mirror = np.diag([-1.0, 1.0, 1.0])
                     gt_root = mirror @ gt_root @ mirror
-                available = np.isfinite(record.raw[:, side]).all((1, 2)) & (record.raw[:, side, 0, 2] > 0)
+                available = np.isfinite(record.raw[:, side]).all((1, 2)) & (
+                    record.raw[:, side, 0, 2] > 0
+                )
                 gt_valid = np.isfinite(record.gt[:, side]).all((1, 2))
                 side_outputs = {
                     method: refine(
-                        record, side, motion, method,
+                        record,
+                        side,
+                        motion,
+                        method,
                         policy if method == "refined" else None,
                     )
                     for method in methods
@@ -169,10 +180,13 @@ def seed42_root_angles():
                 for method, output in side_outputs.items():
                     if output.get("rotations") is None:
                         raise RuntimeError(f"{key}: {method} did not return root rotations")
-                common = np.logical_and.reduce([output["valid"] for output in side_outputs.values()])
+                common = np.logical_and.reduce(
+                    [output["valid"] for output in side_outputs.values()]
+                )
                 for method, output in side_outputs.items():
                     angle = root_orientation_error_deg(
-                        output["rotations"][:, 0], gt_root,
+                        output["rotations"][:, 0],
+                        gt_root,
                         available & gt_valid & common,
                     )
                     per_record[method].append(angle)
@@ -180,7 +194,9 @@ def seed42_root_angles():
                 finite = np.asarray(values, dtype=float)
                 finite = finite[np.isfinite(finite)]
                 if finite.size:
-                    subject_values.setdefault((record.subject, method), []).append(float(finite.mean()))
+                    subject_values.setdefault((record.subject, method), []).append(
+                        float(finite.mean())
+                    )
             del record
         detected_rows = []
         for method in methods:
@@ -190,17 +206,23 @@ def seed42_root_angles():
                     continue
                 score = float(np.mean(recordings_for_subject))
                 values.append(score)
-                detected_rows.append({
-                    "subject": subject, "method": method,
-                    "subset": "detected", "root_orientation_deg": score,
+                detected_rows.append(
+                    {
+                        "subject": subject,
+                        "method": method,
+                        "subset": "detected",
+                        "root_orientation_deg": score,
+                        "fold": fold,
+                    }
+                )
+            fold_rows.append(
+                {
                     "fold": fold,
-                })
-            fold_rows.append({
-                "fold": fold,
-                "method": method,
-                "subjects": len(values),
-                "root_orientation_deg": float(np.mean(values)),
-            })
+                    "method": method,
+                    "subjects": len(values),
+                    "root_orientation_deg": float(np.mean(values)),
+                }
+            )
         pd.DataFrame(detected_rows).to_csv(OUT / f"seed42_fold_{fold}_subjects.csv", index=False)
         fold_subject_rows.extend(detected_rows)
 
@@ -215,6 +237,11 @@ def seed42_root_angles():
 
 
 def qualitative_figure(record, destination):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     methods = ("raw", "structured_init", "refined")
     params = json.loads((ROOT / "work/study/tuning/parameters.json").read_text())
     motion = MotionConfig(**params.get("structured_init", params.get("stabilized", {})))
@@ -236,7 +263,9 @@ def qualitative_figure(record, destination):
     for side in (0, 1):
         mirror = np.diag([-1.0, 1.0, 1.0]) if side == 0 else np.eye(3)
         local = Rotation.from_rotvec(record.pose[:, side, 0]).as_matrix()
-        raw_roots.append(mirror @ (record.crop_rotations[:, side] @ mirror @ local @ mirror) @ mirror)
+        raw_roots.append(
+            mirror @ (record.crop_rotations[:, side] @ mirror @ local @ mirror) @ mirror
+        )
         gt = record.rotations @ record.gt_root_rotations[:, side]
         gt_roots.append(mirror @ gt @ mirror)
     raw_roots = np.stack(raw_roots, axis=1)
@@ -260,21 +289,42 @@ def qualitative_figure(record, destination):
     image = np.asarray(Image.open(image_path).convert("RGB"))
     K = record.intrinsics
     edges = (
-        (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
-        (0, 9), (9, 10), (10, 11), (11, 12), (0, 13), (13, 14), (14, 15),
-        (15, 16), (0, 17), (17, 18), (18, 19), (19, 20),
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 4),
+        (0, 5),
+        (5, 6),
+        (6, 7),
+        (7, 8),
+        (0, 9),
+        (9, 10),
+        (10, 11),
+        (11, 12),
+        (0, 13),
+        (13, 14),
+        (14, 15),
+        (15, 16),
+        (0, 17),
+        (17, 18),
+        (18, 19),
+        (19, 20),
     )
     panel_methods = ("raw", "structured_init", "refined", "ground_truth")
     colors = ("#f28e2b", "#4e79a7")
     figure_data = {}
     for method in panel_methods:
         figure_data[method] = [
-            record.gt[frame, side] if method == "ground_truth"
-            else record.raw[frame, side] if method == "raw"
+            record.gt[frame, side]
+            if method == "ground_truth"
+            else record.raw[frame, side]
+            if method == "raw"
             else outputs[method][side]["joints"][frame]
             for side in (0, 1)
         ]
-    all_points = np.concatenate([j[np.isfinite(j).all(-1)] for hands in figure_data.values() for j in hands])
+    all_points = np.concatenate(
+        [j[np.isfinite(j).all(-1)] for hands in figure_data.values() for j in hands]
+    )
     center = (all_points.min(axis=0) + all_points.max(axis=0)) / 2
     radius = max(float((all_points.max(axis=0) - all_points.min(axis=0)).max()) / 2, 0.08)
     fig = plt.figure(figsize=(16, 8), constrained_layout=True)
@@ -282,12 +332,14 @@ def qualitative_figure(record, destination):
         ax_image = fig.add_subplot(2, 4, col + 1)
         ax_3d = fig.add_subplot(2, 4, 4 + col + 1, projection="3d")
         ax_image.imshow(image)
-        ax_image.set_title({
-            "raw": "Raw WiLoR",
-            "structured_init": "Structured MANO initializer",
-            "refined": "Complete refinement",
-            "ground_truth": "ARCTIC ground truth",
-        }[method])
+        ax_image.set_title(
+            {
+                "raw": "Raw WiLoR",
+                "structured_init": "Structured MANO initializer",
+                "refined": "Complete refinement",
+                "ground_truth": "ARCTIC ground truth",
+            }[method]
+        )
         for side in (0, 1):
             color = colors[side]
             joints = figure_data[method][side]
@@ -302,13 +354,27 @@ def qualitative_figure(record, destination):
                 if np.isfinite(uv[[a, b]]).all():
                     ax_image.plot(uv[[a, b], 0], uv[[a, b], 1], color=color, lw=1.5)
                 if method != "ground_truth" and np.isfinite(target_uv[[a, b]]).all():
-                    ax_image.plot(target_uv[[a, b], 0], target_uv[[a, b], 1], color="white", lw=0.8, ls=":", alpha=0.8)
+                    ax_image.plot(
+                        target_uv[[a, b], 0],
+                        target_uv[[a, b], 1],
+                        color="white",
+                        lw=0.8,
+                        ls=":",
+                        alpha=0.8,
+                    )
             ax_image.scatter(uv[:, 0], uv[:, 1], s=8, color=color)
             ax_3d.plot(joints[:, 0], joints[:, 1], joints[:, 2], ".", color=color)
             for a, b in edges:
                 ax_3d.plot(joints[[a, b], 0], joints[[a, b], 1], joints[[a, b], 2], color=color)
                 if method != "ground_truth":
-                    ax_3d.plot(target[[a, b], 0], target[[a, b], 1], target[[a, b], 2], color="0.45", lw=0.8, ls=":")
+                    ax_3d.plot(
+                        target[[a, b], 0],
+                        target[[a, b], 1],
+                        target[[a, b], 2],
+                        color="0.45",
+                        lw=0.8,
+                        ls=":",
+                    )
         ax_image.axis("off")
         ax_3d.set_xlabel("x (m)")
         ax_3d.set_ylabel("y (m)")
@@ -328,7 +394,9 @@ def qualitative_figure(record, destination):
     return frame
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     files = sorted((ROOT / "work/seqs").glob("s*/*.npz"))
     if len(files) != 301:
@@ -339,15 +407,21 @@ def main():
 
     record = load_recording(ROOT / "work/seqs/s06/espressomachine_use_01.npz", Config())
     frame = qualitative_figure(record, ROOT / "docs/report_figures/qualitative_comparison.png")
-    root_summary = pd.DataFrame([
-        {"method": "structured_init", "root_orientation_deg": init_angle},
-        {"method": "refined", "root_orientation_deg": refined_angle},
-    ])
+    root_summary = pd.DataFrame(
+        [
+            {"method": "structured_init", "root_orientation_deg": init_angle},
+            {"method": "refined", "root_orientation_deg": refined_angle},
+        ]
+    )
     root_summary.to_csv(OUT / "root_angle_macro.csv", index=False)
     print("Dataset coverage:")
     print(coverage.to_string(index=False))
-    print(f"Seed-42 root angle: initializer={init_angle:.6f}, refined={refined_angle:.6f}, delta={delta:.6f}")
-    print(f"Qualitative figure: frame {int(record.frame_indices[frame])} -> docs/report_figures/qualitative_comparison.png")
+    print(
+        f"Seed-42 root angle: initializer={init_angle:.6f}, refined={refined_angle:.6f}, delta={delta:.6f}"
+    )
+    print(
+        f"Qualitative figure: frame {int(record.frame_indices[frame])} -> docs/report_figures/qualitative_comparison.png"
+    )
 
 
 if __name__ == "__main__":

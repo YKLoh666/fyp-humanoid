@@ -8,7 +8,6 @@ import math
 import random
 from pathlib import Path
 
-
 METHODS = ("raw", "savgol", "one_euro", "stabilized", "refined")
 METRICS = (
     "mpjpe20",
@@ -67,7 +66,9 @@ def write_analysis(rows, subjects, output: Path):
                 and all(rows[(subject, method)][metric] is not None for metric in METRICS)
             ]
             if len(complete) != 9:
-                raise ValueError(f"{method}: expected 9 complete test subjects, found {len(complete)}")
+                raise ValueError(
+                    f"{method}: expected 9 complete test subjects, found {len(complete)}"
+                )
             writer.writerow(
                 {
                     "method": method,
@@ -95,8 +96,7 @@ def write_analysis(rows, subjects, output: Path):
                 if len(changes) != 9:
                     raise ValueError(f"{method}/{metric}: expected 9 paired subjects")
                 draws = [
-                    sum(rng.choice(changes) for _ in changes) / len(changes)
-                    for _ in range(2000)
+                    sum(rng.choice(changes) for _ in changes) / len(changes) for _ in range(2000)
                 ]
                 writer.writerow(
                     {

@@ -108,7 +108,7 @@ The guided profile additionally contains `image_size: [width, height]`, OpenCV `
 
 FFmpeg uses presentation timestamps to resample the clip to the model's 30 Hz and limits the longest image dimension to 960 pixels. Orientation metadata is applied before inference. Output timestamps start at zero on this normalized clip. Output frame indices identify its frames, rather than the original camera's frame numbers. Low-frame-rate inputs repeat frames when resampled and cannot recover missing motion detail. Prefer genuine 30 Hz or higher recordings for the demonstration.
 
-Without calibration, finger configuration and the relative appearance of movement remain inspectable, but inferred camera-space depth and placement are approximate. Even calibrated monocular estimates retain model errors. The model does not recover camera movement relative to the world. For world or robot coordinates, supply a separate camera-to-world or camera-to-robot transform. A fixed camera keeps the output in a consistent camera frame without requiring a moving-camera tracker.
+Without calibration, finger configuration and the relative appearance of movement remain inspectable, but inferred camera-space depth and placement are approximate. Even calibrated monocular estimates retain model errors. The model does not recover camera movement relative to the world. For world coordinates, supply a separate camera-to-world transform. A fixed camera keeps the output in a consistent camera frame without requiring a moving-camera tracker.
 
 ## What would live processing require?
 
@@ -126,11 +126,11 @@ If “online approximation” means automatically estimating intrinsics during o
 
 Each own-footage run creates a new folder under `work/demo/` containing the normalized `clip.mp4`, `prediction_inputs.npz`, `run.json` and eleven method-specific trajectory folders. Dataset runs use `work/demo/dataset/` and reference the existing RGB frames rather than copying them. Their `reference.npz` contains GT and any evaluation camera rotations. Generated `projection_*.mp4` videos stay inside the corresponding run. Prediction inputs are a demo-specific cache of joints, confidence, MANO pose/shape, crop rotations, K and timestamps. They are not ARCTIC paired archives and are not input to the research evaluation CLI. An unsuccessful run may leave an incomplete folder for diagnosis.
 
-The trajectory archives use the [handoff schema](TRAJECTORIES.md). Always use `valid` and `reconstructed` masks. Unsupported positions are NaN. Preserve time gaps when passing trajectories to a retargeter. Rotation and MANO fields accompany the structured and final exports.
+The trajectory archives use the [trajectory archive schema](TRAJECTORIES.md). Always use `valid` and `reconstructed` masks. Unsupported positions are NaN. Preserve time gaps when processing trajectories. Rotation and MANO fields accompany the structured and final exports.
 
 The demonstration establishes that the saved pipeline can process footage without GT and produce usable-format trajectories. Accuracy claims require an independent matching reference. There are no position-error, acceleration-error or aperture-error scores without it. A visually smoother wrist can also reflect suppressed intended motion. Aperture and fingertip errors are motion-input proxies and do not measure physical grasp success.
 
-Use a few predetermined clips that show both strengths and failures for the presentation. Show pose, aperture and wrist together, and keep the ARCTIC results as the quantitative evidence. Physical grasp success and retargeting quality require their own downstream evaluation.
+Use a few predetermined clips that show both strengths and failures for the presentation. Show pose, aperture and wrist together, and keep the ARCTIC results as the quantitative evidence. Task-specific outcomes require their own evaluation.
 
 To process a clip without Streamlit, use the same adapter directly.
 

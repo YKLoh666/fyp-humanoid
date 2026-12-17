@@ -1,6 +1,7 @@
 """Public RGB-video to hand-joint utility for downstream motion consumers."""
 
 from hand_motion._core.config import MotionConfig
+from hand_motion._core.demo.camera_track import CameraTrack, load_camera_track
 
 from .config import (
     CameraSettings,
@@ -12,7 +13,6 @@ from .config import (
 )
 from .estimator import HandDetector, HandMotionEstimator
 from .sequence import JointSequence
-from hand_motion._core.demo.camera_track import CameraTrack, load_camera_track
 
 __all__ = [
     "CameraSettings",
@@ -22,9 +22,9 @@ __all__ = [
     "HandDetector",
     "HandMotionEstimator",
     "JointSequence",
-    "load_camera_track",
     "ModelBundle",
     "MotionConfig",
     "RefinementSettings",
     "VideoSettings",
+    "load_camera_track",
 ]

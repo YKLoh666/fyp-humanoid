@@ -2,11 +2,12 @@
 
 All outputs are isolated in work/report_additions/ and do not replace the frozen
 primary study. Examples:
-  .venv/bin/python scripts/07_report_extensions.py --mode seeds --seeds 43 44
-  .venv/bin/python scripts/07_report_extensions.py --mode strict-guard
-  .venv/bin/python scripts/07_report_extensions.py --mode depth-control
-  .venv/bin/python scripts/07_report_extensions.py --mode runtime
+  .venv/bin/python scripts/analysis/supplemental_analyses.py --mode seeds --seeds 43 44
+  .venv/bin/python scripts/analysis/supplemental_analyses.py --mode strict-guard
+  .venv/bin/python scripts/analysis/supplemental_analyses.py --mode depth-control
+  .venv/bin/python scripts/analysis/supplemental_analyses.py --mode runtime
 """
+
 import argparse
 import json
 import shutil
@@ -22,8 +23,8 @@ from hand_motion._core.data import load_recordings
 from hand_motion._core.evaluation.evaluate import summarize_outputs
 from hand_motion._core.evaluation.metrics import motion_metrics
 from hand_motion._core.refinement.motion import refine
-from hand_motion._core.refinement.neural import device as neural_device, train
-from hand_motion._core.refinement.pipeline import STUDY_METHODS
+from hand_motion._core.refinement.neural import device as neural_device
+from hand_motion._core.refinement.neural import train
 
 ROOT = Path("work/report_additions")
 
@@ -52,11 +53,9 @@ def compatible_training(saved, expected):
     if actual == desired:
         return True
     # Earlier extension runs used the same stopping rule with a 100-epoch cap.
-    return (
-        {k: v for k, v in actual.items() if k != "epochs"}
-        == {k: v for k, v in desired.items() if k != "epochs"}
-        and actual.get("epochs") == 100
-    )
+    return {k: v for k, v in actual.items() if k != "epochs"} == {
+        k: v for k, v in desired.items() if k != "epochs"
+    } and actual.get("epochs") == 100
 
 
 def eval_run(records, motion, root, methods, checkpoint):
@@ -64,7 +63,6 @@ def eval_run(records, motion, root, methods, checkpoint):
     configs = {name: motion for name in methods}
     checkpoints = {name: checkpoint for name in methods if name != "structured_init"}
     summarize_outputs(records, configs, root / "eval", methods, checkpoints)
-    # Preserve subject-level rows; report aggregation weights test subjects equally.
     return pd.read_csv(root / "eval/subjects.csv")
 
 
@@ -74,7 +72,6 @@ def train_seeds(records, seeds):
         folder = Path(f"work/cross_subject/fold_{fold_id}")
         groups = fold_groups(records, folder)
         motion = configs_for(folder / "tuning/parameters.json")
-        base_policy = folder / "models/policy.json"
         for seed in seeds:
             root = ROOT / "seeds" / f"fold_{fold_id}" / f"seed_{seed}"
             root.mkdir(parents=True, exist_ok=True)
@@ -88,14 +85,19 @@ def train_seeds(records, seeds):
                 if (stage / "selection.json").exists():
                     selected = read(stage / "selection.json")
                     if not compatible_training(selected, network):
-                        raise ValueError(f"existing supplemental fit has different settings: {stage}")
+                        raise ValueError(
+                            f"existing supplemental fit has different settings: {stage}"
+                        )
                 else:
                     train(groups["train"], groups["val"], motion, network, stage)
             policy = root / "policy.json"
             policy.write_text(json.dumps({"supplemental": True, "seed": seed}) + "\n")
             metrics = eval_run(
-                groups["test"], motion, root,
-                ("structured_init", "orientation_refined", "refined"), policy,
+                groups["test"],
+                motion,
+                root,
+                ("structured_init", "orientation_refined", "refined"),
+                policy,
             )
             metrics = metrics[metrics.subset == "detected"].copy()
             metrics["fold"] = fold_id
@@ -103,17 +105,26 @@ def train_seeds(records, seeds):
             selections = {
                 stage: {
                     "epoch": read(root / f"{stage}/selection.json")["epoch"],
-                    "initialization_selected": read(root / f"{stage}/selection.json")["initialization_selected"],
+                    "initialization_selected": read(root / f"{stage}/selection.json")[
+                        "initialization_selected"
+                    ],
                 }
                 for stage in ("orientation", "wrist")
             }
-            (root / "metadata.json").write_text(json.dumps({
-                "fold": fold_id, "seed": seed,
-                "train_subjects": sorted({r.subject for r in groups["train"]}),
-                "validation_subjects": sorted({r.subject for r in groups["val"]}),
-                "test_subjects": sorted({r.subject for r in groups["test"]}),
-                "selection": selections,
-            }, indent=2) + "\n")
+            (root / "metadata.json").write_text(
+                json.dumps(
+                    {
+                        "fold": fold_id,
+                        "seed": seed,
+                        "train_subjects": sorted({r.subject for r in groups["train"]}),
+                        "validation_subjects": sorted({r.subject for r in groups["val"]}),
+                        "test_subjects": sorted({r.subject for r in groups["test"]}),
+                        "selection": selections,
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
             outputs.append(metrics)
             pd.concat(outputs, ignore_index=True).to_csv(ROOT / "seeds/summary.csv", index=False)
             print(f"Saved fold {fold_id}, seed {seed}", flush=True)
@@ -147,8 +158,11 @@ def strict_guard(records):
         policy = root / "policy.json"
         policy.write_text(json.dumps({"supplemental": True, "wrist_speed_tolerance": 0.02}) + "\n")
         metrics = eval_run(
-            groups["test"], motion, root,
-            ("structured_init", "wrist_refined", "refined"), policy,
+            groups["test"],
+            motion,
+            root,
+            ("structured_init", "wrist_refined", "refined"),
+            policy,
         )
         metrics = metrics[metrics.subset == "detected"].copy()
         metrics["fold"] = fold_id
@@ -206,23 +220,34 @@ def depth_control(records):
                 rows.append({"recording": record.key, "side": label, "method": name, **row})
     frame = pd.DataFrame(rows)
     columns = [
-        "wrist_mm", "depth_mm", "depth_bias_mm", "wrist_velocity",
-        "wrist_acceleration", "wrist_speed_ratio", "wrist_lag_frames",
+        "wrist_mm",
+        "depth_mm",
+        "depth_bias_mm",
+        "wrist_velocity",
+        "wrist_acceleration",
+        "wrist_speed_ratio",
+        "wrist_lag_frames",
     ]
     summary = frame.groupby("method")[columns].mean().reset_index()
     output = ROOT / "depth_offset"
     output.mkdir(parents=True, exist_ok=True)
     summary.to_csv(output / "summary.csv", index=False)
     frame.to_csv(output / "recordings.csv", index=False)
-    (output / "fit.json").write_text(json.dumps({
-        "log_depth_offset_per_side": offsets.tolist(),
-        "scale_per_side": scales.tolist(),
-        "training_recording_counts_per_side": counts,
-        "training_subjects": training_subjects,
-        "test_subject": "s06",
-        "fit": "median of per-recording median log(GT depth / structured initializer depth), per side",
-        "application": "ray-preserving multiplicative shift of wrist translation",
-    }, indent=2) + "\n")
+    (output / "fit.json").write_text(
+        json.dumps(
+            {
+                "log_depth_offset_per_side": offsets.tolist(),
+                "scale_per_side": scales.tolist(),
+                "training_recording_counts_per_side": counts,
+                "training_subjects": training_subjects,
+                "test_subject": "s06",
+                "fit": "median of per-recording median log(GT depth / structured initializer depth), per side",
+                "application": "ray-preserving multiplicative shift of wrist translation",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     print(summary.to_string(index=False), flush=True)
 
 
@@ -235,16 +260,14 @@ def runtime(records):
     result = {}
     for method in methods:
         checkpoint = None if method == "structured_init" else policy
-        # The structured baseline is NumPy/SciPy; learned stages place their
-        # models on the device selected by the refinement implementation.
         active_device = torch.device("cpu") if method == "structured_init" else neural_device()
 
-        def sync():
+        def sync(active_device=active_device):
             if active_device.type == "cuda":
                 torch.cuda.synchronize(active_device)
 
         refine(record, 0, motion, method, checkpoint)
-        refine(record, 1, motion, method, checkpoint)  # warm up both hands
+        refine(record, 1, motion, method, checkpoint)
         sync()
         timings = []
         for _ in range(3):
@@ -259,7 +282,8 @@ def runtime(records):
         result[method] = {
             "device": (
                 f"{active_device} ({torch.cuda.get_device_name(active_device)})"
-                if active_device.type == "cuda" else "cpu"
+                if active_device.type == "cuda"
+                else "cpu"
             ),
             "median_seconds": median,
             "video_seconds": duration,
@@ -268,16 +292,22 @@ def runtime(records):
         }
     output = ROOT / "refinement_runtime.json"
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps({
-        "device_selection": "CPU for structured baseline; automatic PyTorch device for learned stages",
-        "cuda_available": torch.cuda.is_available(),
-        "recording": record.key,
-        "frames": len(record.timestamps),
-        "hands": 2,
-        "repeat_count": 3,
-        "timing": result,
-        "scope": "refinement only; WiLoR inference, decoding and video I/O excluded",
-    }, indent=2) + "\n")
+    output.write_text(
+        json.dumps(
+            {
+                "device_selection": "CPU for structured baseline; automatic PyTorch device for learned stages",
+                "cuda_available": torch.cuda.is_available(),
+                "recording": record.key,
+                "frames": len(record.timestamps),
+                "hands": 2,
+                "repeat_count": 3,
+                "timing": result,
+                "scope": "refinement only; WiLoR inference, decoding and video I/O excluded",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     print(json.dumps(result, indent=2), flush=True)
 
 

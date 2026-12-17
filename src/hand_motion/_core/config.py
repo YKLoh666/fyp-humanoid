@@ -16,7 +16,6 @@ from hand_motion._core.utils import md5_short
 
 @dataclass(frozen=True)
 class Config:
-    # --- paths ---
     data_root: Path = Path(
         os.environ.get("ARCTIC_ROOT", "third_party/arctic/data/arctic_data/data")
     )
@@ -24,14 +23,11 @@ class Config:
     work_dir: Path = Path(os.environ.get("WORK_DIR", "work"))
     protocol: str = "p2"  # ARCTIC egocentric protocol
 
-    # --- local study split derived from P2, with s06 held out for evaluation ---
-    # s03's ground truth is withheld, so it has no local paired recordings.
     train_subjects: tuple = ("s01", "s02", "s04", "s07", "s08", "s09", "s10")
     val_subjects: tuple = ("s05",)
     test_subjects: tuple = ("s06",)
     excluded_subjects: tuple = ("s03",)
 
-    # --- extraction pipeline (changing any of these invalidates finished sequences) ---
     hand_conf: float = 0.15
     ego_scale: float = 0.3  # ARCTIC crop_images.py: ego view only resized by 0.3
     wilor_rescale: float = 2.5  # WiLoR-mini ViTDetDataset bbox padding
@@ -39,13 +35,11 @@ class Config:
     extrinsics_mode: str = "w2c"  # verified against ARCTIC stored joints
     wilor_dtype: str = "float32"
 
-    # --- optional external-occlusion annotation ---
     view_type: str = "ego"  # "ego" | "exo"
     fps: int = 30  # ARCTIC native frame rate
     mine_mesh_occlusion: bool = True  # False = out-of-frame labels only
     obj_mesh_dir: str | None = None  # directory of articulated-object meshes
 
-    # --- run control (not part of the pipeline hash) ---
     prefetch: int = 16
     bench_frames: int = 40
     cap_per_subject: int | None = 12
@@ -69,14 +63,12 @@ class Config:
 
     def pipeline_hash(self) -> str:
         key = [
-            # extraction pipeline
             self.hand_conf,
             self.ego_scale,
             self.wilor_rescale,
             self.crop_alpha,
             self.extrinsics_mode,
             self.wilor_dtype,
-            # Visibility mining — any of these changes the stored {s}_vis_mask
             self.view_type,
             self.fps,
             self.mine_mesh_occlusion,

@@ -9,10 +9,10 @@ import pandas as pd
 from tqdm.auto import tqdm
 
 from hand_motion._core.constants import SIDES
-from hand_motion._core.evaluation.metrics import motion_metrics, paired_intervals, summarize
-from hand_motion._core.refinement.motion import METHODS, refine
-from hand_motion._core.evaluation.report import format_summary
 from hand_motion._core.data.visibility import occlusion_groups
+from hand_motion._core.evaluation.metrics import motion_metrics, paired_intervals, summarize
+from hand_motion._core.evaluation.report import format_summary
+from hand_motion._core.refinement.motion import METHODS, refine
 
 
 def evaluate(recordings, configs, methods=METHODS, checkpoints=None):
@@ -137,7 +137,7 @@ def summarize_outputs(recordings, configs, destination, methods=METHODS, checkpo
                 },
                 "scope": "motion stabilization; wrist depth bias is measured, not assumed corrected",
                 "test_exposure": "s06 informed exploratory development; subject-separated evaluation",
-                "retargeting": "direction/aperture are input-quality proxies, not robot performance",
+                "geometry": "direction/aperture are hand-geometry proxies, not direct pose accuracy",
             },
             indent=2,
         )

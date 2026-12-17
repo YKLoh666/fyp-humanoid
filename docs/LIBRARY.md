@@ -1,6 +1,6 @@
 # Hand motion library
 
-`hand_motion` is the runtime interface for turning RGB video into a hand-joint sequence. It is intended to be called by a motion retargeter or another Python application. Dataset construction, model training, tuning, and research evaluation remain in `hand_motion._core` and are not part of this interface.
+`hand_motion` is the runtime interface for turning RGB video into a hand-joint sequence. It is intended to be called by Python applications that need camera-relative hand-motion sequences. Dataset construction, model training, tuning, and research evaluation remain in `hand_motion._core` and are not part of this interface.
 
 ## Basic use
 
@@ -16,7 +16,7 @@ sequence = HandMotionEstimator().estimate(
     ],
 )
 
-retargeter.set_hand_targets(sequence.joints_camera)
+application.inspect_hand_motion(sequence.joints_camera)
 ```
 
 With no settings, the estimator uses WiLoR-mini, the local frozen `refined` model under `work/study/`, a 0.5 hand-detection confidence threshold, a 10-second clip limit, 30 Hz processing, and a 960-pixel maximum image dimension. If intrinsics are omitted, it uses a 60-degree horizontal field-of-view assumption. For real camera input, pass measured intrinsics or a supported camera profile.
@@ -49,9 +49,9 @@ path = estimator.retrieve_arctic(
     cache_dir="work/seqs",
 )
 
-# Load the arrays only when the retargeter is ready to consume them.
+# Load the arrays only when the application is ready to use them.
 sequence = JointSequence.load(path)
-retargeter.set_hand_targets(sequence.joints_camera)
+application.inspect_hand_motion(sequence.joints_camera)
 ```
 
 `retrieve_arctic(subject, sequence, *, output_dir, cache_dir=None)` reads the prepared

@@ -261,7 +261,6 @@ def refine(recording, side, config, method="structured_init", checkpoint=None):
             )
             z = np.exp(np.clip(representation[:, 2], -10, 10))
             wrist[a:b] = np.column_stack((representation[:, :2] * z[:, None], z))
-    # Missing outputs use interpolation of the detected poses only.
     rotations = interpolate_rotations(rotations, available)
     wrist = interpolate(wrist, available)
     # Camera-aligned global rotation -> canonical MANO root. Crop correction is already included.

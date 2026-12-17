@@ -1,13 +1,14 @@
 """Regressions for independent geometry and movement refinement."""
 
 from dataclasses import asdict
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import torch
 
-from hand_motion._core.refinement import pipeline
 from hand_motion._core.config import MotionConfig
+from hand_motion._core.refinement import pipeline
 from hand_motion._core.refinement.neural import loss
 
 
@@ -81,3 +82,14 @@ def test_wrist_selection_rejects_motion_suppression_and_position_drift():
     assert not pipeline.selection_score({**candidate, "wrist_speed_ratio": 0.8}, ref, "wrist")[1]
     assert not pipeline.selection_score({**candidate, "wrist_mm": 41.0}, ref, "wrist")[1]
     assert not pipeline.selection_score({**candidate, "wrist_speed_ratio": np.nan}, ref, "wrist")[1]
+
+
+def test_policy_paths_rebase_legacy_and_current_script_locations(tmp_path):
+    repository = Path(__file__).resolve().parents[1]
+    policy = tmp_path / "models" / "policy.json"
+    legacy = pipeline._policy_artifact_path("/old/checkout/scripts/06_cross_subject.py", policy)
+    current = pipeline._policy_artifact_path(
+        "/checkout/scripts/analysis/occlusion_analysis.py", policy
+    )
+    assert legacy == repository / "scripts/pipeline/06_cross_subject.py"
+    assert current == repository / "scripts/analysis/occlusion_analysis.py"

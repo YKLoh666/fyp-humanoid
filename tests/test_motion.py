@@ -4,6 +4,7 @@ from scipy.spatial.transform import Rotation
 
 from hand_motion._core.config import Config, MotionConfig
 from hand_motion._core.data import Recording
+from hand_motion._core.evaluation.tuning import objective_score
 from hand_motion._core.refinement.export import export
 from hand_motion._core.refinement.motion import (
     decode,
@@ -12,7 +13,6 @@ from hand_motion._core.refinement.motion import (
     refine,
     robust_smooth,
 )
-from hand_motion._core.evaluation.tuning import objective_score
 
 
 @pytest.fixture

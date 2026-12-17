@@ -176,7 +176,6 @@ def visualize(
     return fig
 
 
-# ------------------------------------------------------------------ 2D overlay video
 def find_ffmpeg():
     exe = shutil.which("ffmpeg")
     if exe:
@@ -360,11 +359,19 @@ def compare_recording(recording, configs, methods, checkpoints, destination):
     html = stem.with_suffix(".html")
     video = stem.with_suffix(".mp4")
     visualize(
-        sources, stride=2, title=f"{recording.key} · camera-space hand motion",
-        frame_indices=recording.frame_indices, status=status,
+        sources,
+        stride=2,
+        title=f"{recording.key} · camera-space hand motion",
+        frame_indices=recording.frame_indices,
+        status=status,
     ).write_html(html)
     export_overlay_video(
-        recording.image_paths, sources, recording.intrinsics, video,
-        frame_indices=recording.frame_indices, caption="Camera-space hand trajectories", status=status,
+        recording.image_paths,
+        sources,
+        recording.intrinsics,
+        video,
+        frame_indices=recording.frame_indices,
+        caption="Camera-space hand trajectories",
+        status=status,
     )
     return html, video

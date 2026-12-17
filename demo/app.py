@@ -1,8 +1,8 @@
 """Dataset and recorded-footage demo. Run with python -m streamlit run demo/app.py."""
 
-import json
 import hashlib
 import io
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,8 +14,14 @@ import streamlit as st
 import streamlit.components.v1 as components
 from calibration_ui import render_calibration
 from mano_mesh import add_mesh, load_mesh
-from views import (both_hands_camera_figure, diagnostic_figures, disentangled_stage_html,
-                   metric_plot, trajectory_plot, wrist_pinned_figure)
+from views import (
+    both_hands_camera_figure,
+    diagnostic_figures,
+    disentangled_stage_html,
+    metric_plot,
+    trajectory_plot,
+    wrist_pinned_figure,
+)
 
 from hand_motion._core.demo.camera_track import convention_check, load_camera_track
 from hand_motion._core.demo.demonstration import (
@@ -321,7 +327,7 @@ def show_result(run):
     sides = (0, 1)
     visible = {m: tracks[m] for m in selected}
     visible_gt = reference
-    views = ["Visual disentanglement", "Trajectories", "Metrics", "Study", "Retargeter handoff"]
+    views = ["Visual disentanglement", "Trajectories", "Metrics", "Study", "Export trajectories"]
     view_key = f"result_view_{run.name}"
     view = st.segmented_control("Inspection workspace", views, default=views[0], key=view_key)
     if view == "Visual disentanglement":
@@ -334,7 +340,7 @@ def show_result(run):
         show_metrics(tracks, reference, selected, sides, metadata.get("mode") == "dataset")
     elif view == "Study":
         show_study(selected)
-    elif view == "Retargeter handoff":
+    elif view == "Export trajectories":
         show_export(run, metadata, tracks, selected)
 
 def render_synchronized_stage(run, metadata, tracks, reference, first_usable):
@@ -495,7 +501,7 @@ def render_synchronized_stage(run, metadata, tracks, reference, first_usable):
                 0), height=1600, scrolling=True)
             if not metadata.get("camera_calibrated"):
                 fov = metadata.get("assumed_horizontal_fov_degrees", 60.)
-                st.caption(f"Approximate {fov:g}° FOV. Wrist-relative vectors are available for retargeting; absolute camera depth is approximate.")
+                st.caption(f"Approximate {fov:g}° FOV. Wrist-relative vectors are available for motion inspection; absolute camera depth is approximate.")
             policy_path = Path(metadata["policy"]) if metadata.get("policy") else None
             guard_active = False
             if policy_path and policy_path.is_file():
@@ -515,7 +521,7 @@ def show_export(run, metadata, tracks, selected):
     chosen = st.multiselect("Bundle methods", selected, default=selected, format_func=LABELS.get,
                             key=f"export_{run.name}")
     if not chosen:
-        st.info("Choose at least one method to prepare the handoff.")
+        st.info("Choose at least one method to prepare an export.")
         return
     method = st.selectbox("Trajectory method", chosen, format_func=LABELS.get,
                           key=f"export_method_{run.name}")
@@ -554,7 +560,7 @@ def show_export(run, metadata, tracks, selected):
     archive = io.BytesIO()
     np.savez_compressed(archive, **payload)
     filename = f"{method}_bout_{selected_bout + 1:02d}_{start_frame:05d}-{end_frame - 1:05d}.npz"
-    st.download_button("Download selected bout · schema NPZ", archive.getvalue(),
+    st.download_button("Download selected bout · trajectory NPZ", archive.getvalue(),
                        file_name=filename, mime="application/octet-stream")
     snippet = f"""import numpy as np
 
@@ -563,7 +569,7 @@ with np.load(\"{filename}\", allow_pickle=False) as trajectory:
     timestamps = trajectory[\"timestamps\"]
     valid = trajectory[\"valid\"]
     reconstructed = trajectory[\"reconstructed\"]
-    # Keep NaN gaps; retarget each contiguous valid interval independently.
+    # Keep NaN gaps; process each contiguous valid interval independently.
 """
     st.code(snippet, language="python")
 
@@ -578,7 +584,7 @@ def _jump_to_bout(run_name, start_frame, end_frame, total_frames):
 def main():
     st.set_page_config(page_title="Hand Motion Studio", page_icon="✋", layout="wide")
     st.title("Hand Motion Studio")
-    st.caption("Research evidence and retargeting handoff · offline camera-space trajectories")
+    st.caption("Research evidence and hand-motion demonstration · offline camera-space trajectories")
     mode = st.segmented_control("Workspace", ["Benchmark Explorer", "Demonstration Studio"],
                                 default="Benchmark Explorer", key="workspace_mode")
     if mode == "Benchmark Explorer":

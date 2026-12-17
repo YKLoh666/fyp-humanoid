@@ -5,7 +5,13 @@ from scipy.spatial.transform import Rotation
 
 from hand_motion._core.config import Config, MotionConfig, NeuralConfig
 from hand_motion._core.refinement.motion import decode
-from hand_motion._core.refinement.neural import JointDecoder, ResidualModel, exponential, infer_prepared, prepare
+from hand_motion._core.refinement.neural import (
+    JointDecoder,
+    ResidualModel,
+    exponential,
+    infer_prepared,
+    prepare,
+)
 
 
 def test_exponential_has_finite_zero_gradients_and_proper_rotations():

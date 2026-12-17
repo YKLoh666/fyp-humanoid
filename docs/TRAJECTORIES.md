@@ -1,6 +1,6 @@
-# Trajectory handoff
+# Trajectory archive
 
-The refiner exports one compressed NumPy archive per recording and method. The hand axis is ordered left, right. Use the validity masks to decide which frames to send to a consumer and keep the timestamp gaps intact. A single recording can contain valid, interpolated and unsupported frames.
+The refiner exports one compressed NumPy archive per recording and method. The hand axis is ordered left, right. Use the validity masks to decide which frames to inspect or process and keep the timestamp gaps intact. A single recording can contain valid, interpolated and unsupported frames.
 
 ## Produce an export
 
@@ -88,8 +88,4 @@ for start, stop in edges.reshape(-1, 2):
     print(f"{time[0]:.3f}–{time[-1]:.3f} s, vector shape {wrist_to_tip.shape}")
 ```
 
-## Downstream evaluation
-
-When a target hand is available, choose one fixed solver, robot model and coordinate mapping before running comparisons. Apply the same solver to ground truth, raw WiLoR, the fixed-rotation control and the refined tracks on matching contiguous support. Use the robot trajectory generated from ground-truth human motion as the comparison reference. Useful outputs include attainable fingertip-vector error, robot-joint motion error and joint-limit saturation. An experiment with this setup measures the effect of the input on the solver. Physical grasp or contact success requires separate measurements.
-
-Absolute depth still has a measurable bias in the current evaluation. Prefer local vectors for consumers concerned with finger configuration and explicitly validate camera-to-robot translation if the consumer uses it.
+Absolute depth still has a measurable bias in the current evaluation. Prefer wrist-relative joints when inspecting finger configuration.

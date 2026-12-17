@@ -131,10 +131,10 @@ def annotate_sequences(directory, cfg, destination):
 
     from tqdm.auto import tqdm
 
+    from hand_motion._core.constants import SIDES
     from hand_motion._core.data.arctic.gt import build_mano_layers
     from hand_motion._core.data.arctic.objects import load_object_sequence
     from hand_motion._core.data.build import _contralateral_verts
-    from hand_motion._core.constants import SIDES
     from hand_motion._core.utils import atomic_savez
 
     layers, _ = build_mano_layers(cfg.mano_dir)
@@ -221,8 +221,8 @@ def occlusion_previews(directory, cfg, destination):
 
     import cv2
 
-    from hand_motion._core.data.arctic.objects import load_object_sequence
     from hand_motion._core.data import load_recording, load_sequence
+    from hand_motion._core.data.arctic.objects import load_object_sequence
     from hand_motion._core.geometry import project_joints_cam
 
     destination = Path(destination)

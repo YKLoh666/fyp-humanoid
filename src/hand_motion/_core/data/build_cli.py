@@ -8,13 +8,16 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from hand_motion._core.data.arctic.discovery import discover_sequences, freeze_splits, select_sequences
-from hand_motion._core.data.build import det_cache_path, is_done, run_all
 from hand_motion._core.config import Config
+from hand_motion._core.data.arctic.discovery import (
+    discover_sequences,
+    freeze_splits,
+    select_sequences,
+)
+from hand_motion._core.data.build import det_cache_path, is_done, run_all
 from hand_motion._core.data.diagnostics import bias_by_subject, rebuild_index
 
 
-# --------------------------------------------------------------------- helpers
 def _auto_shards() -> int:
     return min(8, max(1, (os.cpu_count() or 2) // 2))
 
@@ -47,7 +50,6 @@ def _build_cfg(a, **overrides) -> Config:
     return Config(**kw)
 
 
-# --------------------------------------------------------------------- sharding
 def _shard_child_cmd(a, i: int, m: int) -> list[str]:
     """Rebuild the same CLI for one shard; parent's
     purge already ran, and the parent rebuilds the index."""
@@ -142,9 +144,7 @@ def _run_sharded(a, n_shards: int) -> list:
     return fails
 
 
-# --------------------------------------------------------------------- main
 def add_arguments(ap):
-    # ---- data locations
     ap.add_argument("--data-root", type=Path)
     ap.add_argument("--mano-dir", type=Path)
     ap.add_argument("--work-dir", type=Path)
@@ -154,7 +154,6 @@ def add_arguments(ap):
         help="ARCTIC meta/object_vtemplates directory for mesh-raycast occlusion",
     )
 
-    # ---- selection
     ap.add_argument("--cap", type=int, default=12, help="recordings per subject; 0 = all eligible")
     ap.add_argument(
         "--cache-only",
@@ -164,7 +163,6 @@ def add_arguments(ap):
     ap.add_argument("--subjects", nargs="*")
     ap.add_argument("--dtype", default="float32")
 
-    # ---- sharding
     ap.add_argument(
         "--shard",
         default=None,
@@ -180,13 +178,11 @@ def add_arguments(ap):
         f"(default: {_auto_shards()} from this machine; --shards 1 = single process)",
     )
 
-    # ---- modes
     ap.add_argument("--dry-run", action="store_true", help="read-only report; ignores --shards")
     ap.add_argument(
         "--smoke", type=int, default=0, metavar="N", help="run only N sequences end-to-end"
     )
 
-    # ---- action flags
     ap.add_argument(
         "--force",
         action="store_true",
@@ -194,12 +190,10 @@ def add_arguments(ap):
     )
     ap.add_argument("--purge-dets", action="store_true")
 
-    # ---- mining
     ap.add_argument("--view-type", default="ego", choices=("ego", "exo"))
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--no-mesh-occlusion", action="store_true")
 
-    # ---- post-processing
     ap.add_argument("--no-index", action="store_true")
 
 

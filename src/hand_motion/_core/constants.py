@@ -9,7 +9,7 @@ import numpy as np
 SIDES = ("left", "right")
 N_JOINTS = 21
 WRIST, THUMB_TIP, INDEX_TIP = 0, 4, 8
-FINGERTIP_INDICES = [4, 8, 12, 16, 20]     # thumb, index, middle, ring, pinky
+FINGERTIP_INDICES = [4, 8, 12, 16, 20]  # thumb, index, middle, ring, pinky
 
 # ARCTIC ego images after the 0.3 resize (2800x2000 -> 840x600). Per-sequence
 # `img_wh` in the .npz overrides this; these are only fallbacks for old .npz.
@@ -24,15 +24,29 @@ TIP_VERTEX_IDS = [744, 320, 443, 554, 671]
 
 # 21-joint MANO kinematic tree (20 edges) — used for bone-length loss & edges
 MANO_EDGES = [
-    (0, 1), (1, 2), (2, 3), (3, 4),        # thumb
-    (0, 5), (5, 6), (6, 7), (7, 8),        # index
-    (0, 9), (9, 10), (10, 11), (11, 12),   # middle
-    (0, 13), (13, 14), (14, 15), (15, 16), # ring
-    (0, 17), (17, 18), (18, 19), (19, 20), # pinky
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 4),  # thumb
+    (0, 5),
+    (5, 6),
+    (6, 7),
+    (7, 8),  # index
+    (0, 9),
+    (9, 10),
+    (10, 11),
+    (11, 12),  # middle
+    (0, 13),
+    (13, 14),
+    (14, 15),
+    (15, 16),  # ring
+    (0, 17),
+    (17, 18),
+    (18, 19),
+    (19, 20),  # pinky
 ]
 
 
-# --------------------------------------------------------------------- MANO faces
 _MANO_FACES = None
 
 

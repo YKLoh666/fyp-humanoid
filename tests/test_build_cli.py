@@ -2,8 +2,8 @@
 
 from types import SimpleNamespace
 
-from hand_motion._core.data import build_cli
 from hand_motion._core.cli import main
+from hand_motion._core.data import build_cli
 
 
 def test_preview_never_builds_or_deletes(monkeypatch, tmp_path, capsys):
@@ -47,8 +47,8 @@ def test_pair_with_old_split_is_rebuilt(tmp_path):
 
     import numpy as np
 
-    from hand_motion._core.data.build import SCHEMA_VERSION, is_done, out_path
     from hand_motion._core.config import Config
+    from hand_motion._core.data.build import SCHEMA_VERSION, is_done, out_path
 
     config = Config(work_dir=tmp_path)
     sequence = SimpleNamespace(subject="s07", name="recording", split="train")

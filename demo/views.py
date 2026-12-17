@@ -5,8 +5,8 @@ import json
 
 import numpy as np
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 from plotly.offline import get_plotlyjs
+from plotly.subplots import make_subplots
 from plotly.utils import PlotlyJSONEncoder
 
 from hand_motion._core.constants import MANO_EDGES
@@ -199,7 +199,7 @@ def wrist_pinned_figure(tracks, frame, side, reference=None, show_vectors=False)
             trace.marker = {"size": 3, "color": trace.line.color}
             trace.line.width = 5
     figure.update_layout(height=510, margin={"l": 0, "r": 0, "t": 38, "b": 0},
-        title="Retargeting frame · wrist pinned at origin", scene={"aspectmode": "cube",
+        title="Hand-pose comparison · wrist pinned at origin", scene={"aspectmode": "cube",
         "xaxis_title": "Right (mm)", "yaxis_title": "Depth (mm)", "zaxis_title": "Up (mm)"},
         legend={"orientation": "h", "y": 1.12}, uirevision="wrist-pinned-view")
     updates = []
@@ -416,7 +416,6 @@ def disentangled_stage_html(video_bytes, right_figure, left_figure, space_figure
                             initial_frame=0):
     """Link video, pose views, per-hand support and readable motion diagnostics."""
     import base64
-    from plotly.offline import get_plotlyjs
 
     encode = lambda obj: json.dumps(obj, cls=PlotlyJSONEncoder, separators=(",", ":"))
     figures = [right_figure.to_plotly_json(), left_figure.to_plotly_json(),

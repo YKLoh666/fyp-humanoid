@@ -7,7 +7,7 @@ Run from the repository root. Install the locked environment with `uv sync --loc
 The paired dataset uses camera coordinates, OpenPose-21 order and 30 Hz. Keep `work/dets/`, `work/seqs/`, `work/index.csv` and `work/splits.json`. The split contains 231 training recordings, 34 validation recordings from s05 and 36 test recordings from s06. Configuration and stored pair metadata must agree. s03 has no local GT.
 
 ```bash
-.venv/bin/python scripts/01_build_dataset.py --cap 0 --cache-only --no-mesh-occlusion
+.venv/bin/python scripts/pipeline/01_build_dataset.py --cap 0 --cache-only --no-mesh-occlusion
 ```
 
 This reuses compatible existing pairs and cached WiLoR predictions. A new build uses the study subject split from `Config`. Build logs are under `work/logs/`.
@@ -16,10 +16,10 @@ This reuses compatible existing pairs and cached WiLoR predictions. A new build 
 
 ```bash
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
-.venv/bin/python scripts/02_tune_motion.py --trials 20
-.venv/bin/python scripts/03_train_neural.py
-.venv/bin/python scripts/04_evaluate.py --split val --output work/study/eval_val
-.venv/bin/python scripts/04_evaluate.py --split test --output work/study/eval_test
+.venv/bin/python scripts/pipeline/02_tune_motion.py --trials 20
+.venv/bin/python scripts/pipeline/03_train_neural.py
+.venv/bin/python scripts/pipeline/04_evaluate.py --split val --output work/study/eval_val
+.venv/bin/python scripts/pipeline/04_evaluate.py --split test --output work/study/eval_test
 .venv/bin/python -m hand_motion.cli report work/study/eval_test
 ```
 
@@ -50,13 +50,13 @@ Primary scores use matching detected frames. `common` includes supported short g
 .venv/bin/python -m hand_motion.cli refine --split test --methods refined --output work/study/refined
 ```
 
-The pipeline needs predictions, confidence, timing, crop geometry and MANO during inference. It uses complete motion segments offline. Camera-space estimates require an additional transform for a world- or robot-frame consumer. See [the handoff specification](TRAJECTORIES.md).
+The pipeline needs predictions, confidence, timing, crop geometry and MANO during inference. It uses complete motion segments offline. Camera-space estimates require an additional transform for world-frame use. See [the trajectory archive specification](TRAJECTORIES.md).
 
 ## Three-fold subject robustness evaluation
 
 ```bash
 MPLCONFIGDIR=/tmp/fyp-matplotlib OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  .venv/bin/python -u scripts/06_cross_subject.py
+  .venv/bin/python -u scripts/pipeline/06_cross_subject.py
 ```
 
 The fixed assignment uses seed 42 and the nine locally labeled subjects. Each subject belongs to exactly one outer test group. Each fold has five training subjects, one validation subject and three test subjects. The loader assigns fold roles in memory and writes separate fold manifests under `work/cross_subject/`.

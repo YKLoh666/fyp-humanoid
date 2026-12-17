@@ -8,7 +8,13 @@ from pathlib import Path
 import numpy as np
 
 from hand_motion._core.config import Config
-from hand_motion._core.refinement.neural import checkpoint, infer_prepared, mano_digest, prepare, train
+from hand_motion._core.refinement.neural import (
+    checkpoint,
+    infer_prepared,
+    mano_digest,
+    prepare,
+    train,
+)
 from hand_motion._core.utils import atomic_write_text
 
 STUDY_METHODS = (
@@ -143,9 +149,7 @@ def _policy_artifact_path(filename, policy_path):
     if "/models/" in normalized:
         candidates.append(policy_path.parent / normalized.split("/models/", 1)[1])
     if "/tuning/" in normalized:
-        candidates.append(
-            policy_path.parent.parent / "tuning" / normalized.split("/tuning/", 1)[1]
-        )
+        candidates.append(policy_path.parent.parent / "tuning" / normalized.split("/tuning/", 1)[1])
     if "/src/hand_motion/" in normalized:
         package_root = Path(__file__).resolve().parents[2]
         candidates.append(package_root / normalized.split("/src/hand_motion/", 1)[1])
@@ -154,7 +158,12 @@ def _policy_artifact_path(filename, policy_path):
         candidates.append(work_root / normalized.split("/work/", 1)[1])
     if "/scripts/" in normalized:
         repo_root = Path(__file__).resolve().parents[4]
-        candidates.append(repo_root / "scripts" / normalized.split("/scripts/", 1)[1])
+        script_path = normalized.split("/scripts/", 1)[1]
+        candidates.append(repo_root / "scripts" / script_path)
+        candidates.extend(
+            repo_root / "scripts" / folder / Path(script_path).name
+            for folder in ("pipeline", "analysis")
+        )
 
     for candidate in candidates:
         if candidate.is_file():
@@ -179,11 +188,13 @@ def verify_policy(path, *, runtime_only=False, parameters_path=None):
             files = {
                 filename: expected
                 for filename, expected in policy["sha256"].items()
-                if filename.replace("\\", "/").endswith((
-                    "/tuning/parameters.json",
-                    "/orientation/best.pt",
-                    "/wrist/best.pt",
-                ))
+                if filename.replace("\\", "/").endswith(
+                    (
+                        "/tuning/parameters.json",
+                        "/orientation/best.pt",
+                        "/wrist/best.pt",
+                    )
+                )
             }
         if not files:
             raise ValueError(f"{path}: policy has no verifiable runtime weights/parameters")

@@ -391,7 +391,7 @@ def render_report(results, subset="detected", reference=None, output=None):
             + "</details>"
         )
     parts.append(
-        "</div><footer><p>Joint error uses wrist-relative camera axes. Palm-frame fingertip error removes whole-hand orientation independently for prediction and GT. Aperture is the error in four thumb-to-fingertip distances. These measures assess human motion inputs for retargeting.</p><p>Source files — summary.csv, recordings.csv, paired.csv and evaluation.json. Charts are also saved as PNG files in figures/.</p></footer>"
+        "</div><footer><p>Joint error uses wrist-relative camera axes. Palm-frame fingertip error removes whole-hand orientation independently for prediction and GT. Aperture is the error in four thumb-to-fingertip distances. These measures describe hand-motion geometry.</p><p>Source files — summary.csv, recordings.csv, paired.csv and evaluation.json. Charts are also saved as PNG files in figures/.</p></footer>"
     )
     path = output / "report.html"
     path.write_text(

@@ -8,7 +8,6 @@ import math
 import random
 from pathlib import Path
 
-
 METHODS = ("raw", "savgol", "one_euro", "stabilized", "refined")
 SUBSETS = ("clear_detected", "occluded_detected")
 METRICS = (
@@ -62,11 +61,7 @@ def aggregate(rows, output: Path):
         writer.writeheader()
         for method in METHODS:
             for subset in SUBSETS:
-                data = [
-                    rows[key]
-                    for key in sorted(rows)
-                    if key[1:] == (method, subset)
-                ]
+                data = [rows[key] for key in sorted(rows) if key[1:] == (method, subset)]
                 data = [row for row in data if all(row[m] is not None for m in METRICS)]
                 result = {"method": method, "subset": subset}
                 result["subjects"] = len(data)
@@ -92,8 +87,7 @@ def aggregate(rows, output: Path):
                 if not pairs:
                     continue
                 bootstrap = [
-                    sum(rng.choice(pairs) for _ in pairs) / len(pairs)
-                    for _ in range(2000)
+                    sum(rng.choice(pairs) for _ in pairs) / len(pairs) for _ in range(2000)
                 ]
                 writer.writerow(
                     {

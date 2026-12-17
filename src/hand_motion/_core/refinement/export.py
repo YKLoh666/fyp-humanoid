@@ -1,4 +1,4 @@
-"""Trajectory handoff for downstream motion consumers."""
+"""Trajectory archive export for refined hand-motion sequences."""
 
 import json
 from dataclasses import asdict

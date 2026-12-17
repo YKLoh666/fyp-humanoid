@@ -1,23 +1,24 @@
 # Hand-motion refinement
 
-Offline refinement of frozen WiLoR-mini estimates for use as motion-retargeting inputs. The pipeline combines independently selected whole-hand orientation and wrist-movement corrections on a structured MANO initializer.
+Offline temporal refinement of frozen WiLoR-mini hand-motion estimates. The pipeline combines independently selected whole-hand orientation and wrist-movement corrections on a structured MANO initializer.
 
 [Study methodology](docs/METHODOLOGY.md) specifies the research. [Reproduction](docs/REPRODUCE.md) describes setup and outputs. [Trajectory export](docs/TRAJECTORIES.md) describes downstream input files.
 
-The retargeter-facing API is documented in the [hand motion library guide](docs/LIBRARY.md). It converts video to a typed camera-relative joint sequence and lets callers configure the detector, camera/video processing, refinement method, and model bundle.
+The video-to-hand-sequence API is documented in the [hand motion library guide](docs/LIBRARY.md). It converts video to a typed camera-relative joint sequence and lets callers configure the detector, camera/video processing, refinement method, and model bundle.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `src/hand_motion/` | Public retargeter-facing RGB-video to joint-sequence library API |
+| `src/hand_motion/` | Public RGB-video to hand-joint-sequence library API |
 | `src/hand_motion/_core/` | Encapsulated implementation: data, refinement, evaluation, demo, and CLI |
-| `src/retargeter/` | Reserved for the retargeter when it is integrated into this project |
-| `scripts/` | Ordered dataset, tuning, training, evaluation and reporting commands |
+| [`scripts/pipeline/`](scripts/pipeline/) | Numbered commands for the canonical study workflow |
+| [`scripts/analysis/`](scripts/analysis/) | Supplemental analyses and diagnostic utilities |
+| [Script catalog](scripts/README.md) | Purpose and usage of every maintained script |
 | `configs/` | Default experiment configuration |
 | `tests/` | Automated checks for project code |
 | `docs/` | Methodology, reproduction, trajectory and demo guides |
-| `notebooks/` | Final results notebook |
+| `notebooks/` | Notebook for rendering an HTML report from saved evaluation results |
 | `demo/` | Optional interactive demonstration app |
 | `third_party/arctic/` | ARCTIC upstream submodule; obtain its datasets and MANO assets separately |
 | `work/` | Local datasets, caches, logs and generated experiment outputs; ignored by Git |
@@ -62,10 +63,10 @@ Train on s01, s02, s04, s07, s08, s09 and s10. Validate on s05 and evaluate on h
 From the repository root with licensed ARCTIC/MANO assets and the project environment installed.
 
 ```bash
-.venv/bin/python scripts/02_tune_motion.py --trials 20
-.venv/bin/python scripts/03_train_neural.py
-.venv/bin/python scripts/04_evaluate.py --split val --output work/study/eval_val
-.venv/bin/python scripts/04_evaluate.py --split test --output work/study/eval_test
+.venv/bin/python scripts/pipeline/02_tune_motion.py --trials 20
+.venv/bin/python scripts/pipeline/03_train_neural.py
+.venv/bin/python scripts/pipeline/04_evaluate.py --split val --output work/study/eval_val
+.venv/bin/python scripts/pipeline/04_evaluate.py --split test --output work/study/eval_test
 .venv/bin/python -m hand_motion.cli report work/study/eval_test
 ```
 
@@ -74,11 +75,11 @@ The deployment/reference run uses `work/study/`. Dataset pairs and frozen detect
 ## Build prediction pairs
 
 ```bash
-.venv/bin/python scripts/01_build_dataset.py --cap 0 --cache-only --no-mesh-occlusion
+.venv/bin/python scripts/pipeline/01_build_dataset.py --cap 0 --cache-only --no-mesh-occlusion
 ```
 
 Compatible existing pairs are skipped. Omit `--cache-only` when new detector inference is needed. Use build `--help` for subject and shard controls.
 
 ## Main comparisons
 
-Raw WiLoR, linear interpolation, tuned Savitzky–Golay, tuned One Euro, structured initialization, learned orientation correction, wrist correction and the assembled method. Metrics cover pose, aperture, wrist movement, speed, timing and output support. Retargeter training and robot-space evaluation are outside this project.
+Raw WiLoR, linear interpolation, tuned Savitzky–Golay, tuned One Euro, structured initialization, learned orientation correction, wrist correction and the assembled method. Metrics cover pose, aperture, wrist movement, speed, timing and output support. The project evaluates hand-pose accuracy, geometry, temporal stability and output support.

@@ -13,10 +13,10 @@ from hand_motion._core.config import Config, MotionConfig, NeuralConfig
 from hand_motion._core.data import load_recording
 from hand_motion._core.evaluation.evaluate import summarize_outputs
 from hand_motion._core.evaluation.metrics import paired_intervals
-from hand_motion._core.refinement.neural import train
-from hand_motion._core.refinement.pipeline import STUDY_METHODS, digest, verify_policy
 from hand_motion._core.evaluation.report import render_report
 from hand_motion._core.evaluation.tuning import fit_rotation_calibration, tune
+from hand_motion._core.refinement.neural import train
+from hand_motion._core.refinement.pipeline import STUDY_METHODS, digest, verify_policy
 from hand_motion._core.utils import atomic_write_text
 
 
@@ -104,7 +104,6 @@ def fit_fold(folder, fold, records, args):
             assert selected["neural_config"] == asdict(config)
         else:
             if stage.exists():
-                # Preserve interrupted work for inspection, then restart the stage safely.
                 import time
 
                 stage.rename(stage.with_name(stage.name + f"_interrupted_{time.time_ns()}"))
@@ -148,9 +147,11 @@ def evaluate_fold(folder, fold, records):
     assert [r.key for r in records] == policy["test_recordings"]
     parameters = read(folder / "tuning/parameters.json")
     configs = {
-        method: MotionConfig(**parameters.get(
-            method, parameters.get("structured_init", parameters.get("stabilized", {}))
-        ))
+        method: MotionConfig(
+            **parameters.get(
+                method, parameters.get("structured_init", parameters.get("stabilized", {}))
+            )
+        )
         for method in STUDY_METHODS
     }
     checkpoints = {
@@ -245,7 +246,7 @@ def main():
     keys = sorted(key for key, role in original.items() if role != "excluded")
     subjects = sorted({key.split("/")[0] for key in keys})
     folds = folds_for(subjects)
-    source = Path(__file__).resolve().parents[1] / "src/hand_motion/_core"
+    source = Path(__file__).resolve().parents[2] / "src/hand_motion/_core"
     files = [Path(__file__).resolve(), cfg.work_dir / "splits.json"]
     files.extend(
         source / name
