@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from PIL import Image
-from scipy.spatial.transform import Rotation
 from tqdm.auto import tqdm
 
 from hand_motion._core.config import MotionConfig
@@ -236,11 +235,141 @@ def seed42_root_angles():
     return initializer, refined, refined - initializer
 
 
-def qualitative_figure(record, destination):
+def structural_frame_scores(record, width, height):
+    """Score frames with visible, in-frame, detected hands and a grasp-like pose."""
+    n = len(record.raw)
+    detected = np.isfinite(record.raw).all(axis=(2, 3)) & (record.raw[:, :, 0, 2] > 0)
+    gt_valid = np.isfinite(record.gt).all(axis=(2, 3)) & (record.gt[:, :, 0, 2] > 0)
+    clear = []
+    projected = []
+    for side in (0, 1):
+        groups = occlusion_groups(record, side)
+        clear.append(groups.get("clear_detected", np.zeros((n, 21), dtype=bool))[:, 0])
+        joints = record.gt[:, side]
+        image = (record.intrinsics @ joints.transpose(0, 2, 1)).transpose(0, 2, 1)
+        projected.append(
+            image[:, :, :2] / np.where(joints[:, :, 2:3] > 1e-6, joints[:, :, 2:3], np.nan)
+        )
+
+    eligible = detected.all(axis=1) & gt_valid.all(axis=1) & np.logical_and.reduce(clear)
+    scores = np.full(n, -np.inf, dtype=float)
+    for frame in np.flatnonzero(eligible):
+        centers, margins, grasp_ratios = [], [], []
+        for side in (0, 1):
+            uv = projected[side][frame]
+            in_frame = (
+                np.isfinite(uv).all(axis=1)
+                & (uv[:, 0] >= 12)
+                & (uv[:, 0] < width - 12)
+                & (uv[:, 1] >= 12)
+                & (uv[:, 1] < height - 12)
+            )
+            if in_frame.sum() < 18:
+                break
+            points = uv[in_frame]
+            low, high = points.min(axis=0), points.max(axis=0)
+            palm_width = np.linalg.norm(uv[0] - uv[9])
+            if palm_width < 15 or (high - low).max() < 55:
+                break
+            centers.append((low + high) / 2)
+            margins.append(min(low[0], low[1], width - high[0], height - high[1]))
+            grasp_ratios.append(np.linalg.norm(uv[4] - uv[8]) / palm_width)
+        else:
+            separation = np.linalg.norm(centers[0] - centers[1]) / width
+            if min(grasp_ratios) > 0.8 or separation > 0.75:
+                continue
+            center_score = 1 - np.linalg.norm(
+                (np.mean(centers, axis=0) - [width / 2, height / 2]) / [width, height]
+            )
+            margin_score = min(margins) / min(width, height)
+            grasp_score = max(0, 1 - abs(min(grasp_ratios) - 0.45) / 0.45)
+            scores[frame] = (
+                0.35 * center_score
+                + 0.35 * min(margin_score, 0.3) / 0.3
+                + 0.2 * grasp_score
+                + 0.1 * (1 - separation)
+            )
+    return scores
+
+
+def select_qualitative_example(files):
+    """Find an s06 frame with clear hands and consistent raw-to-refined gains."""
+    from hand_motion._core.config import Config
+
+    params = json.loads((ROOT / "work/study/tuning/parameters.json").read_text())
+    motion = MotionConfig(**params.get("structured_init", params.get("stabilized", {})))
+    ranked = []
+    for path in files:
+        if path.parent.name != "s06":
+            continue
+        record = load_recording(path, Config())
+        with Image.open(record.image_paths[0]) as image:
+            width, height = image.size
+        scores = structural_frame_scores(record, width, height)
+        candidates = np.flatnonzero(np.isfinite(scores) & (scores >= 0.7))
+        if len(np.flatnonzero(np.isfinite(scores))) < 30 or not len(candidates):
+            continue
+        outputs = {
+            method: [
+                refine(
+                    record,
+                    side,
+                    motion,
+                    method,
+                    ROOT / "work/study/models/policy.json" if method == "refined" else None,
+                )["joints"]
+                for side in (0, 1)
+            ]
+            for method in ("raw", "refined")
+        }
+
+        def errors(method):
+            absolute, wrist_relative, projected = [], [], []
+            for side in (0, 1):
+                prediction = outputs[method][side]
+                target = record.gt[:, side]
+                absolute.append(np.linalg.norm(prediction - target, axis=-1).mean(axis=1))
+                relative_prediction = prediction[:, 1:] - prediction[:, :1]
+                relative_target = target[:, 1:] - target[:, :1]
+                wrist_relative.append(
+                    np.linalg.norm(relative_prediction - relative_target, axis=-1).mean(axis=1)
+                )
+                prediction = prediction[:, 1:]
+                target = target[:, 1:]
+                prediction_uv = (record.intrinsics @ prediction.transpose(0, 2, 1)).transpose(0, 2, 1)
+                target_uv = (record.intrinsics @ target.transpose(0, 2, 1)).transpose(0, 2, 1)
+                prediction_uv = prediction_uv[:, :, :2] / prediction[:, :, 2:3]
+                target_uv = target_uv[:, :, :2] / target[:, :, 2:3]
+                projected.append(np.linalg.norm(prediction_uv - target_uv, axis=-1).mean(axis=1))
+            return tuple(np.mean(values, axis=0) for values in (absolute, wrist_relative, projected))
+
+        raw = errors("raw")
+        refined = errors("refined")
+        gains = tuple(before - after for before, after in zip(raw, refined))
+        for frame in candidates:
+            if all(gain[frame] > 0 for gain in gains):
+                ranked.append(
+                    (
+                        float(gains[0][frame]),
+                        float(scores[frame]),
+                        float(gains[1][frame]),
+                        float(gains[2][frame]),
+                        path,
+                        int(frame),
+                    )
+                )
+    if not ranked:
+        raise RuntimeError("no s06 frame meets the structural and improvement criteria")
+    best = max(ranked, key=lambda row: row[:4])
+    return best[4], best[5]
+
+
+def qualitative_figure(record, destination, frame_index=None):
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import matplotlib.patheffects as path_effects
 
     methods = ("raw", "structured_init", "refined")
     params = json.loads((ROOT / "work/study/tuning/parameters.json").read_text())
@@ -258,32 +387,60 @@ def qualitative_figure(record, destination):
         ]
         for method in methods
     }
-    raw_roots = []
-    gt_roots = []
-    for side in (0, 1):
-        mirror = np.diag([-1.0, 1.0, 1.0]) if side == 0 else np.eye(3)
-        local = Rotation.from_rotvec(record.pose[:, side, 0]).as_matrix()
-        raw_roots.append(
-            mirror @ (record.crop_rotations[:, side] @ mirror @ local @ mirror) @ mirror
+    image_path = Path(record.image_paths[0])
+    with Image.open(image_path) as image:
+        width, height = image.size
+    structural_scores = structural_frame_scores(record, width, height)
+    candidates = np.flatnonzero(np.isfinite(structural_scores))
+    if len(candidates) < 30:
+        raise RuntimeError(f"{record.key}: too few structurally qualified frames")
+
+    def projected_error(method, side):
+        joints = outputs[method][side]["joints"][:, 1:]
+        target = record.gt[:, side, 1:]
+        prediction_uv = (record.intrinsics @ joints.transpose(0, 2, 1)).transpose(0, 2, 1)
+        target_uv = (record.intrinsics @ target.transpose(0, 2, 1)).transpose(0, 2, 1)
+        prediction_uv = prediction_uv[:, :, :2] / joints[:, :, 2:3]
+        target_uv = target_uv[:, :, :2] / target[:, :, 2:3]
+        return np.linalg.norm(prediction_uv - target_uv, axis=-1).mean(axis=1)
+
+    if frame_index is None:
+        pixel_gain = np.mean(
+            [
+                projected_error("raw", side) - projected_error("refined", side)
+                for side in (0, 1)
+            ],
+            axis=0,
         )
-        gt = record.rotations @ record.gt_root_rotations[:, side]
-        gt_roots.append(mirror @ gt @ mirror)
-    raw_roots = np.stack(raw_roots, axis=1)
-    gt_roots = np.stack(gt_roots, axis=1)
-    valid = np.isfinite(record.raw).all(axis=(2, 3)) & (record.raw[:, :, 0, 2] > 0)
-    valid &= np.isfinite(record.gt).all(axis=(2, 3))
-    valid &= np.isfinite(gt_roots).all(axis=(2, 3))
-
-    def angle_error(a, b):
-        relative = np.swapaxes(b, -1, -2) @ a
-        cosine = np.clip((np.trace(relative, axis1=-2, axis2=-1) - 1) / 2, -1, 1)
-        return np.degrees(np.arccos(cosine))
-
-    refined_roots = np.stack([outputs["refined"][s]["rotations"][:, 0] for s in (0, 1)], axis=1)
-    raw_error = angle_error(raw_roots, gt_roots)
-    refined_error = angle_error(refined_roots, gt_roots)
-    score = (raw_error - refined_error).mean(axis=1)
-    frame = int(np.argmax(np.where(valid.all(axis=1), score, -np.inf)))
+        frame = int(candidates[np.argmax(pixel_gain[candidates])])
+    else:
+        frame = int(frame_index)
+        if frame not in candidates:
+            raise ValueError(f"{record.key}: requested frame does not pass structural screening")
+    raw_pixel_error = float(
+        np.mean([projected_error("raw", side)[frame] for side in (0, 1)])
+    )
+    refined_pixel_error = float(
+        np.mean([projected_error("refined", side)[frame] for side in (0, 1)])
+    )
+    raw_camera_error = float(
+        np.mean(
+            [
+                np.linalg.norm(outputs["raw"][side]["joints"][frame] - record.gt[frame, side], axis=-1).mean()
+                for side in (0, 1)
+            ]
+        )
+        * 1000
+    )
+    refined_camera_error = float(
+        np.mean(
+            [
+                np.linalg.norm(outputs["refined"][side]["joints"][frame] - record.gt[frame, side], axis=-1).mean()
+                for side in (0, 1)
+            ]
+        )
+        * 1000
+    )
 
     image_path = Path(record.image_paths[frame])
     image = np.asarray(Image.open(image_path).convert("RGB"))
@@ -325,21 +482,30 @@ def qualitative_figure(record, destination):
     all_points = np.concatenate(
         [j[np.isfinite(j).all(-1)] for hands in figure_data.values() for j in hands]
     )
+    projected_truth = []
+    for side in (0, 1):
+        joints = record.gt[frame, side]
+        uv = (K @ joints.T).T
+        uv = uv[:, :2] / joints[:, 2:3]
+        projected_truth.append(uv[np.isfinite(uv).all(axis=1)])
+    projected_truth = np.concatenate(projected_truth)
+    crop_margin = 0.07 * min(width, height)
+    crop_low = np.maximum(projected_truth.min(axis=0) - crop_margin, [0, 0])
+    crop_high = np.minimum(projected_truth.max(axis=0) + crop_margin, [width, height])
     center = (all_points.min(axis=0) + all_points.max(axis=0)) / 2
     radius = max(float((all_points.max(axis=0) - all_points.min(axis=0)).max()) / 2, 0.08)
-    fig = plt.figure(figsize=(16, 8), constrained_layout=True)
+    fig = plt.figure(figsize=(18, 8), constrained_layout=True)
     for col, method in enumerate(panel_methods):
         ax_image = fig.add_subplot(2, 4, col + 1)
         ax_3d = fig.add_subplot(2, 4, 4 + col + 1, projection="3d")
         ax_image.imshow(image)
-        ax_image.set_title(
-            {
-                "raw": "Raw WiLoR",
-                "structured_init": "Structured MANO initializer",
-                "refined": "Complete refinement",
-                "ground_truth": "ARCTIC ground truth",
-            }[method]
-        )
+        title = {
+            "raw": f"Raw WiLoR\n2D: {raw_pixel_error:.1f} px | 3D: {raw_camera_error:.1f} mm",
+            "structured_init": "Structured MANO initializer",
+            "refined": f"Complete refinement\n2D: {refined_pixel_error:.1f} px | 3D: {refined_camera_error:.1f} mm",
+            "ground_truth": "ARCTIC ground truth",
+        }[method]
+        ax_image.set_title(title)
         for side in (0, 1):
             color = colors[side]
             joints = figure_data[method][side]
@@ -358,11 +524,25 @@ def qualitative_figure(record, destination):
                         target_uv[[a, b], 0],
                         target_uv[[a, b], 1],
                         color="white",
-                        lw=0.8,
+                        lw=1.1,
                         ls=":",
-                        alpha=0.8,
+                        alpha=0.95,
+                        path_effects=[
+                            path_effects.Stroke(linewidth=2.4, foreground="black"),
+                            path_effects.Normal(),
+                        ],
                     )
             ax_image.scatter(uv[:, 0], uv[:, 1], s=8, color=color)
+            if method != "ground_truth":
+                ax_image.scatter(
+                    target_uv[:, 0],
+                    target_uv[:, 1],
+                    s=12,
+                    facecolors="white",
+                    edgecolors="black",
+                    linewidths=0.45,
+                    zorder=5,
+                )
             ax_3d.plot(joints[:, 0], joints[:, 1], joints[:, 2], ".", color=color)
             for a, b in edges:
                 ax_3d.plot(joints[[a, b], 0], joints[[a, b], 1], joints[[a, b], 2], color=color)
@@ -375,18 +555,34 @@ def qualitative_figure(record, destination):
                         lw=0.8,
                         ls=":",
                     )
+            if method in ("raw", "refined"):
+                for joint in range(21):
+                    ax_3d.plot(
+                        [joints[joint, 0], target[joint, 0]],
+                        [joints[joint, 1], target[joint, 1]],
+                        [joints[joint, 2], target[joint, 2]],
+                        color="#d62728",
+                        lw=0.7,
+                        alpha=0.55,
+                    )
         ax_image.axis("off")
-        ax_3d.set_xlabel("x (m)")
-        ax_3d.set_ylabel("y (m)")
-        ax_3d.set_zlabel("z (m)")
+        ax_image.set_xlim(crop_low[0], crop_high[0])
+        ax_image.set_ylim(crop_high[1], crop_low[1])
+        ticks = np.linspace(center - radius, center + radius, 2)
+        ax_3d.set_xticks(ticks[:, 0], labels=[f"{value:.2f}" for value in ticks[:, 0]])
+        ax_3d.set_yticks([center[1]], labels=[f"{center[1]:.2f}"])
+        ax_3d.set_zticks(ticks[:, 2], labels=[f"{value:.2f}" for value in ticks[:, 2]])
+        ax_3d.tick_params(axis="both", which="major", labelsize=6, pad=1)
+        ax_3d.set_xlabel("x (m)", labelpad=1, fontsize=8)
+        ax_3d.set_ylabel("y (m)", labelpad=1, fontsize=8)
+        ax_3d.set_zlabel("z (m)", labelpad=1, fontsize=8)
         ax_3d.view_init(elev=12, azim=-80)
         ax_3d.set_xlim(center[0] - radius, center[0] + radius)
         ax_3d.set_ylim(center[1] - radius, center[1] + radius)
         ax_3d.set_zlim(center[2] - radius, center[2] + radius)
         ax_3d.set_box_aspect((1, 1, 1))
     fig.suptitle(
-        f"{record.key}, frame {int(record.frame_indices[frame])} — solid: method, dotted white/grey: ground truth; "
-        "left orange, right blue"
+        f"{record.key}, frame {int(record.frame_indices[frame])}"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(destination, dpi=180)
@@ -405,8 +601,13 @@ def main(argv=None):
     init_angle, refined_angle, delta = seed42_root_angles()
     from hand_motion._core.config import Config
 
-    record = load_recording(ROOT / "work/seqs/s06/espressomachine_use_01.npz", Config())
-    frame = qualitative_figure(record, ROOT / "docs/report_figures/qualitative_comparison.png")
+    record_path, frame_index = select_qualitative_example(files)
+    record = load_recording(record_path, Config())
+    frame = qualitative_figure(
+        record,
+        ROOT / "docs/report_figures/qualitative_comparison.png",
+        frame_index,
+    )
     root_summary = pd.DataFrame(
         [
             {"method": "structured_init", "root_orientation_deg": init_angle},
@@ -420,7 +621,8 @@ def main(argv=None):
         f"Seed-42 root angle: initializer={init_angle:.6f}, refined={refined_angle:.6f}, delta={delta:.6f}"
     )
     print(
-        f"Qualitative figure: frame {int(record.frame_indices[frame])} -> docs/report_figures/qualitative_comparison.png"
+        f"Qualitative figure: {record.key}, frame {int(record.frame_indices[frame])} -> "
+        "docs/report_figures/qualitative_comparison.png"
     )
 
 

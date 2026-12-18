@@ -2,7 +2,7 @@
 
 ## Abstract
 
-Monocular hand estimators such as WiLoR predict each video frame independently, so their egocentric trajectories can exhibit jitter, short detection gaps, and frame-to-frame shape drift. This study evaluates an offline refinement pipeline for frozen WiLoR-mini predictions without retraining the estimator. Its structured MANO stabilizer fixes a confidence-weighted hand shape for each recording, robustly smooths joint rotations and wrist ray and log-depth, and bridges detection gaps of up to ten frames. On held-out subject s06, this stage reduces wrist acceleration error from 9,047 to 1,298 mm/s² and velocity error from 209 to 82 mm/s, outperforming tuned Savitzky-Golay and One Euro filters on acceleration. Two guarded temporal convolutional residuals then target errors that remain: a bounded correction to the MANO root rotation and a wrist-trajectory correction supervised on mean-centered shape. Restricting the orientation correction to the root preserves bone lengths and finger apertures by construction; validation also allows either network to fall back to the stabilizer. Evaluation on ARCTIC egocentric footage covers nine subjects and 301 recordings, with metrics for camera-aligned joint and root-angle error, palm-frame fingertip and aperture error, and wrist position and motion. On s06, the learned orientation stage reduces joint error from 17.99 to 11.92 mm and root-angle error from 10.47° to 7.83°. Across three subject-grouped folds, joint error falls from 19.99 to 14.09 mm for every subject, while aperture and fingertip errors remain unchanged. Mean wrist-velocity error improves, but wrist-acceleration gains are small and wrist speed is suppressed on s06.
+Single-camera hand estimators such as WiLoR predict each video frame independently, so their egocentric trajectories can exhibit jitter, short detection gaps, and frame-to-frame shape drift. This study evaluates an offline refinement pipeline for frozen WiLoR-mini predictions, meaning that the estimator's released weights remain unchanged. Offline processing operates on recorded sequences rather than live video. Its structured stabilizer uses MANO, a parametric hand model that represents hand shape and joint pose, to fix a hand shape for each recording, giving greater weight to frames with higher detection confidence. It smooths joint rotations, the wrist ray (the wrist's direction from the camera), and log-depth (the logarithm of the wrist's depth along the camera's forward axis), and bridges detection gaps of up to ten frames. On held-out subject s06, this stage reduces wrist acceleration error from 9,047 to 1,298 mm/s² and velocity error from 209 to 82 mm/s, outperforming tuned Savitzky-Golay and One Euro filters on acceleration. Two guarded temporal convolutional networks, which learn from neighboring frames, then target remaining errors: a bounded correction to the MANO root rotation and a wrist-trajectory correction trained on path shape after its average offset is removed. Restricting the orientation correction to the root preserves bone lengths and finger apertures (thumb-to-fingertip distances) by construction; validation also allows either network to fall back to the stabilizer. Evaluation on ARCTIC egocentric footage covers nine subjects and 301 recordings, with metrics for camera-aligned joint and root-angle error, palm-frame fingertip and aperture error, and wrist position and motion. On s06, the learned orientation stage reduces joint error from 17.99 to 11.92 mm and root-angle error from 10.47° to 7.83°. Across three subject-grouped folds, joint error falls from 19.99 to 14.09 mm for every subject, while aperture and fingertip errors remain unchanged. Mean wrist-velocity error improves, but wrist-acceleration gains are small and wrist speed is suppressed on s06.
 
 ---
 
@@ -75,7 +75,8 @@ I am grateful to my family and friends for their support and encouragement throu
 * 4.7 Trajectory Export and Demonstration Application
 * 4.8 Implementation Checks
 * 4.9 Results and Evaluation
-* 4.10 Results Summary
+* 4.10 Prototype Demonstration
+* 4.11 Results Summary
 
 5. Discussions and Conclusion
 
@@ -83,7 +84,7 @@ I am grateful to my family and friends for their support and encouragement throu
 * 5.2 Achievements
 * 5.3 Contributions
 * 5.4 Limitations and Future Work
-* 5.5 Implementation Lessons
+* 5.5 Issues and Solutions
 * 5.6 Conclusion
 
 References · Appendices
@@ -107,7 +108,7 @@ A video-based hand-motion pipeline has two relevant stages:
 1. **Perception.** A monocular video stream is converted into a structured description of hand configuration, such as 3D joint positions or a parametric hand mesh, together with wrist position and orientation.
 2. **Temporal refinement.** Frame-level estimates are corrected and stabilized over time to reduce jitter, shape drift and short detection gaps while preserving genuine movement.
 
-This project evaluates temporal refinement of frozen WiLoR-mini predictions and exports camera-space trajectories containing joints, wrist pose, MANO parameters, and validity masks (Section 3.9).
+This project evaluates temporal refinement of frozen WiLoR-mini predictions and exports camera-space trajectories containing joints, wrist pose, MANO parameters, and validity masks (Section 3.9). Camera-space positions are measured relative to the camera; validity masks indicate which frames contain usable output.
 
 The goal is a coherent motion trajectory built from frame-level estimates. Fixing hand shape and applying structured smoothing can address several sources of temporal noise, although smoothing alone cannot correct a persistent orientation mismatch. Stronger filtering can also attenuate genuine movement. The method therefore separates temporal stabilization from bounded residual corrections for orientation and wrist motion.
 
@@ -127,7 +128,7 @@ To characterize temporal instability in frozen WiLoR-mini predictions on egocent
 
 ### 1.2.3 Statement of Proposed Contributions
 
-The study makes four contributions: (1) a characterization of temporal errors in frozen WiLoR-mini predictions on egocentric video; (2) a structured MANO stabilizer that fixes shape, smooths rotations and wrist motion, and bridges short gaps; (3) guarded learned residuals limited to root orientation and wrist trajectory, with the stabilizer available as a fallback; and (4) an evaluation protocol comparing tuned filters and controls across accuracy, geometry, movement preservation, visibility strata, and subject-grouped performance. The trajectory API and demonstration application support inspection of refined output on dataset recordings and new footage.
+The study makes four contributions: (1) a characterization of temporal errors in frozen WiLoR-mini predictions on egocentric video; (2) a structured MANO stabilizer that fixes shape, smooths rotations and wrist motion, and bridges short gaps; (3) guarded learned corrections to the initial estimates, limited to root orientation and wrist trajectory, with the stabilizer available as a fallback; and (4) an evaluation protocol comparing tuned filters and controls across accuracy, geometry, movement preservation, visibility groups, and subject-grouped performance. The trajectory API and demonstration application support inspection of refined output on dataset recordings and new footage.
 
 ### 1.2.4 Research Questions
 
@@ -164,7 +165,7 @@ A frame is *detected* if WiLoR-mini returned a hand of the given side with finit
 
 ### 1.4.4 Metric and Aggregation Protocol
 
-All accuracy metrics will be computed without fitting predictions to ground truth (no Procrustes alignment or scale fitting). Frames will be averaged within each hand, hands within each recording, and recordings equally within each subject. In the subject-grouped assessment, subjects will then receive equal weight. Paired differences against the structured initializer will be summarized with 2,000 bootstrap draws (seed 42), using recordings as the resampling unit in the deployment run and subjects in the three-fold assessment. Metric definitions are given in Section 3.8.
+All accuracy metrics will be computed without fitting predictions to ground truth (no Procrustes alignment or scale fitting). Frames will be averaged within each hand, hands within each recording, and recordings equally within each subject. In the subject-grouped assessment, subjects will then receive equal weight. Paired differences against the structured initializer will be summarized with 2,000 bootstrap draws (seed 42). In each draw, recordings in the deployment run or subjects in the three-fold assessment are sampled with replacement to estimate uncertainty in the mean difference. Metric definitions are given in Section 3.8.
 
 ### 1.4.5 Data Used
 
@@ -184,11 +185,11 @@ This chapter reviews the literature needed to understand and address temporal in
 
 ## 2.1 Monocular 3D Hand Pose and Mesh Estimation
 
-Recovering the three-dimensional configuration of a hand from a single RGB image is ill-posed. Depth is ambiguous, the hand has many degrees of freedom within a small image region, and self-occlusion and hand-object occlusion are frequent. Approaches divide broadly into those that regress sparse keypoints and those that fit a parametric hand model.
+Recovering the three-dimensional configuration of a hand from a single RGB image is ill-posed, meaning that multiple 3D hand poses can explain the same image. Depth is ambiguous, the hand has many degrees of freedom within a small image region, and self-occlusion and hand-object occlusion are frequent. Approaches divide broadly into those that predict a set of keypoint coordinates and those that fit a parametric hand model.
 
 ### 2.1.1 Lightweight Landmark-Based Pipelines
 
-Lightweight landmark pipelines such as MediaPipe Hands (Zhang et al., 2020) prioritize responsive 2.5D skeleton prediction from RGB. They support interactive tracking but do not expose MANO shape or joint rotations. Because the method requires these parameters to fix shape and smooth articulation, MediaPipe is included as context rather than as an evaluated baseline.
+Lightweight landmark pipelines such as MediaPipe Hands (Zhang et al., 2020) prioritize responsive 2.5D skeleton prediction from RGB. Here, 2.5D means that the model predicts image-plane position plus an estimated depth coordinate, rather than reconstructing a complete hand mesh. These pipelines support interactive tracking but do not expose MANO shape or joint rotations. Because this method requires those parameters to fix shape and smooth articulation, MediaPipe is included as context rather than as an evaluated baseline.
 
 ### 2.1.2 Transformer-Based Hand Mesh Reconstruction
 
@@ -216,7 +217,7 @@ The MANO model (Romero et al., 2017) separates shape from pose, allowing articul
 
 ### 2.2.3 Evaluation Conventions and Their Blind Spots
 
-Per-frame MPJPE and PA-MPJPE are useful reconstruction measures, but neither describes a trajectory. PA-MPJPE also removes global rotation, while wrist-relative scores omit wrist placement. Accordingly, the evaluation pairs camera-aligned wrist-relative joint error with direct MANO root-angle error, palm-frame fingertip and aperture measures, and wrist position and temporal metrics. Predictions are not aligned to ground truth for scoring (Section 3.8).
+Per-frame MPJPE (mean per-joint position error) and PA-MPJPE (the same error after Procrustes alignment, which fits the prediction to the reference by rotation, translation, and scale) are useful reconstruction measures, but neither describes a trajectory. PA-MPJPE also removes global rotation, while wrist-relative scores omit wrist placement. Accordingly, the evaluation pairs camera-aligned wrist-relative joint error with direct MANO root-angle error, palm-frame fingertip and aperture measures, and wrist position and temporal metrics. Predictions are not aligned to ground truth for scoring (Section 3.8).
 
 ## 2.3 Temporal Refinement Methods and Evidence Gap
 
@@ -226,7 +227,7 @@ Savitzky-Golay filtering (Savitzky & Golay, 1964) smooths with a local polynomia
 
 ### 2.3.2 Learned Temporal Refinement
 
-SmoothNet (Zeng et al., 2022) is a relevant learned approach. It treats pose jitter as a temporal error that often appears as acceleration and reports that a long-receptive-field temporal model can reduce it, while warning that smoothing can remove useful motion. Its joint-wise body-pose design does not directly address hand shape, MANO structure or wrist trajectory. Temporal convolutional networks (Bai, Kolter, & Koltun, 2018) offer a compact way to use temporal context; the proposed method will use a residual TCN with a 31-frame receptive field to predict bounded corrections to structured MANO quantities rather than unconstrained joint coordinates. The network architecture alone does not establish that temporal context is responsible for a gain: a constant-rotation control is also needed to identify what can be explained by a persistent offset. That control is fitted on training subjects and is diagnostic, not a proposed correction for new footage. Checkpoint selection will use validation guards, with the untrained network (equivalent to no correction) eligible for selection.
+SmoothNet (Zeng et al., 2022) is a relevant learned approach. It treats pose jitter as a temporal error that often appears as acceleration and reports that a long-receptive-field temporal model can reduce it, while warning that smoothing can remove useful motion. Its joint-wise body-pose design does not directly address hand shape, MANO structure or wrist trajectory. Temporal convolutional networks (Bai, Kolter, & Koltun, 2018) use convolution operations across neighboring time points to learn patterns in a sequence. The proposed method uses a residual TCN, a temporal convolutional network that predicts adjustments to an existing estimate, with a 31-frame receptive field (the number of frames it can use at once) to predict bounded corrections to structured MANO quantities rather than unconstrained joint coordinates. The network architecture alone does not establish that temporal context is responsible for a gain: a constant-rotation control is also needed to identify what can be explained by a persistent offset. That control is fitted on training subjects and is diagnostic, not a proposed correction for new footage. Checkpoint selection will use validation guards, with the untrained network (equivalent to no correction) eligible for selection.
 
 The method operates offline. Its networks use 15 future frames, and the stabilizer smooths supported segments; it is not designed for live processing.
 
@@ -265,7 +266,7 @@ The study uses an empirical, quantitative, comparative design. It evaluates refi
 
 The design is **paired within recordings**: every method uses the same recordings and matched detected frames. It is **between-subjects across folds**: each locally labeled subject is tested once using a pipeline tuned and trained without that subject.
 
-The research proceeds through the stages below, with each stage using the previous stage's output.
+The research proceeds through the stages below, with each stage using the previous stage's output. In the figure, GT is shorthand for ground truth, the reference annotations against which predictions are evaluated.
 
 > **[INSERT FIGURE 3.1: Sequence of research stages]** Draft (redraw in draw.io or PowerPoint):
 > ```mermaid
@@ -331,13 +332,13 @@ Three configurations of the system will be run, corresponding to the research qu
 
 ### 3.4.1 Pairing, Coordinate Conversion and Joint Order
 
-ARCTIC egocentric view 0 images (2800 × 2000 pixels) are resized by 0.3 to 840 × 600, and the camera intrinsics are scaled accordingly. Prediction and ground-truth arrays are paired using the numeric image filename minus the subject's annotation offset (`ioi_offset`), not by array position, and both index arrays are stored. Ground-truth joints are reconstructed from the MANO parameters in ARCTIC's annotations, transformed to the camera frame with the stored extrinsics, and mapped to OpenPose-21 order (wrist 0; thumb 1 to 4; index 5 to 8; middle 9 to 12; ring 13 to 16; little 17 to 20; fingertips 4, 8, 12, 16, 20). All coordinates are in metres with x right, y down and z forward.
+ARCTIC egocentric view 0 images (2800 × 2000 pixels) are resized by 0.3 to 840 × 600, and the camera intrinsics, which describe the camera's focal lengths and image center, are scaled accordingly. Prediction and ground-truth arrays are paired using the numeric image filename minus the subject's annotation offset (`ioi_offset`), not by array position, and both index arrays are stored. Ground-truth joints are reconstructed from the MANO parameters in ARCTIC's annotations, transformed to the camera frame using the stored extrinsics (the camera's position and orientation relative to the scene), and mapped to OpenPose-21 order, a convention for labeling 21 hand joints (wrist 0; thumb 1 to 4; index 5 to 8; middle 9 to 12; ring 13 to 16; little 17 to 20; fingertips 4, 8, 12, 16, 20). All coordinates are in metres with x right, y down, and z forward.
 
-WiLoR predicts in a crop-local virtual camera. Given a padded square bounding box of side $b = s_{\text{pad}} \max(x_2 - x_1, y_2 - y_1)$, focal length $f = (K_{0,0} + K_{1,1}) / 2$, principal point $(c_x, c_y)$, and weak-perspective camera output $(s, t_x, t_y)$, the full-image camera translation $\mathbf{t}$ is recovered as:
+WiLoR predicts coordinates relative to a virtual camera centered on a cropped hand image. Given a padded square bounding box of side $b = s_{\text{pad}} \max(x_2 - x_1, y_2 - y_1)$, focal length $f = (K_{0,0} + K_{1,1}) / 2$, principal point $(c_x, c_y)$, and weak-perspective camera output $(s, t_x, t_y)$, the full-image camera translation $\mathbf{t}$ is recovered using a weak-perspective approximation, which applies one scale to the cropped hand:
 
 $$\mathbf{t} = \begin{bmatrix} \frac{2(\bar{x} - c_x)}{b s} + t_x, & \frac{2(\bar{y} - c_y)}{b s} + t_y, & \frac{2 f}{b s} \end{bmatrix}^\top \tag{3.1}$$
 
-where $(\bar{x}, \bar{y})$ is the bounding-box center. The crop-local joints are rotated by the rotation matrix taking the optical axis to the ray through the box center. A recording is accepted only if re-decoding the cached MANO parameters through the MANO layer reproduces the raw camera-relative joints to within 0.5 mm, which guards against handedness, crop and convention errors.
+The superscript $\top$ means transpose, which writes the three listed values as a column vector. Here, $x_1,y_1$ and $x_2,y_2$ are the box's top-left and bottom-right pixel coordinates; $s_{\text{pad}}$ is the padding factor; and $b$ is the padded box width and height. $K_{0,0}$ and $K_{1,1}$ are the horizontal and vertical focal lengths in the camera-intrinsic matrix $K$, and $(c_x,c_y)$ is its principal point, the pixel location where the camera's optical axis meets the image plane. The model outputs scale $s$ and crop-relative translations $t_x,t_y$; $(\bar{x},\bar{y})$ is the box center. The vector $\mathbf{t}$ is the recovered camera-space wrist translation. The optical axis is the camera's forward direction, and the ray through the box center is the line from the camera center through that pixel. The crop-local joints are rotated from the crop coordinate frame into the full camera frame. A recording is accepted only if decoding the cached MANO parameters through the MANO layer reproduces the raw camera-relative joints to within 0.5 mm, which guards against handedness, crop, and coordinate-convention errors.
 
 ### 3.4.2 Dataset Summary Statistics
 
@@ -356,7 +357,7 @@ Table 3.1 summarizes the corpus-level frame counts, detection coverage, short-ga
 | Externally occluded detected frames (%) | 106,481 (61.98%) | 119,011 (65.35%) | 225,492 (63.71%) |
 | Ambiguous / unknown visibility detected frames (%) | 13,117 (7.63%) | 11,238 (6.17%) | 24,355 (6.88%) |
 
-Detection and support percentages use finite GT hand-frames as their denominator; visibility percentages use detected hand-frames. Visibility is classified using ARCTIC object and contralateral-hand meshes with a 1 mm camera-to-joint depth tolerance. It measures external mesh occlusion only, not self-occlusion. Unknown includes out-of-frame or ambiguous/incomplete mesh evidence and must not be interpreted as clear.
+Detection and support percentages use finite GT (ground-truth) hand-frames as their denominator; visibility percentages use detected hand-frames. Visibility is classified using 3D meshes of ARCTIC objects and the opposite hand, with a 1 mm tolerance when comparing camera-to-joint depth. This classification measures external mesh occlusion only, not self-occlusion. Unknown includes out-of-frame or ambiguous/incomplete mesh evidence and must not be interpreted as clear.
 
 ### 3.4.3 Deployment Split
 
@@ -373,7 +374,7 @@ The local split derives from ARCTIC protocol P2, holding out subject s06 from it
 
 ### 3.4.4 Three-Fold Subject-Grouped Protocol
 
-The nine locally labeled subjects will be partitioned by a seeded permutation (seed 42) into three outer test groups of three. Each fold will have five training subjects, one validation subject and three test subjects. Calibration, smoothing parameters and model weights will be fitted independently inside every fold with the same budget, architecture, objectives, seed and stopping rules; all three policies will be frozen before any outer-test score is viewed.
+The nine locally labeled subjects will be partitioned by a seeded permutation (seed 42) into three outer test groups of three. A fold is one round of training, validation, and testing; grouping by subject keeps every recording from one person in the same partition. Each fold will have five training subjects, one validation subject, and three test subjects. Calibration, smoothing parameters and model weights will be fitted independently inside every fold with the same budget, architecture, objectives, seed and stopping rules; all three policies will be frozen before any outer-test score is viewed.
 
 The proposed primary three-fold assessment will use seed 42. Fold-specific smoothing settings and validation selection rules will be retained throughout the assessment.
 
@@ -391,9 +392,11 @@ Together the folds cover 301 recordings (231 + 34 + 36 in the deployment split, 
 
 ### 3.4.5 Support and Eligibility
 
-The support and eligibility rules of Section 1.4.3 apply: interior gaps of at most ten frames are bridged (linear interpolation for translation, spherical interpolation for rotations), and tracks with fewer than 50 detections are excluded from accuracy scoring but remain in the coverage tables.
+The support and eligibility rules of Section 1.4.3 apply: interior gaps of at most ten frames are bridged (linear interpolation estimates translation along a straight line; spherical interpolation estimates a smooth path between rotations), and tracks with fewer than 50 detections are excluded from accuracy scoring but remain in the coverage tables.
 
 ## 3.5 Estimator and Model Configuration
+
+WiLoR represents each rotation in axis-angle form: a three-component vector whose direction gives the rotation axis and whose length gives the rotation angle.
 
 **Table 3.4** Frozen estimator configuration
 
@@ -406,21 +409,21 @@ The support and eligibility rules of Section 1.4.3 apply: interior gaps of at mo
 | Precision | float32 |
 | Hand selection | Highest-confidence detection per side per frame |
 
-**Structured initializer.** For each hand and recording, one confidence-weighted median MANO shape $\hat{\boldsymbol{\beta}}$ is fixed across all frames. For a temporal sequence $\{\mathbf{y}_t\}_{t=1}^T$ (joint rotations or wrist ray/log-depth) with confidence weights $w_t$ (set to $0$ at interior gap frames), the iteratively reweighted penalized smoother solves:
+**Structured initializer.** For each hand and recording, one confidence-weighted median MANO shape $\hat{\boldsymbol{\beta}}$ (the estimated vector of shape coefficients) is fixed across all frames. For a temporal sequence $\{\mathbf{y}_t\}_{t=1}^T$ (joint rotations or wrist ray/log-depth) with confidence weights $w_t$ (set to $0$ at interior gap frames), the iteratively reweighted penalized smoother solves the following objective. It balances fidelity to observations against smoothness by penalizing large second differences, or rapid changes in velocity:
 
 $$\min_{\{\mathbf{z}_t\}} \sum_{t=1}^{T} \tilde{w}_t^{(k)} \|\mathbf{z}_t - \mathbf{y}_t\|_2^2 + \lambda \sum_{t=1}^{T-2} \|\mathbf{z}_{t+2} - 2\mathbf{z}_{t+1} + \mathbf{z}_t\|_2^2, \qquad \tilde{w}_t^{(k)} = \frac{w_t}{\sqrt{1 + \left(r_t^{(k-1)} / \delta\right)^2}} \tag{3.2}$$
 
-where $r_t^{(k-1)}$ is the root-mean-square residual at iteration $k-1$, $\delta$ is the robust scale ($0.15$ for rotations, $0.03$ for wrist coordinates), and $\lambda$ controls smoothing strength (defaults before tuning: $10$ for rotations and wrist ray, $50$ for wrist log-depth, across $4$ reweighting iterations). Smoothed rotation matrices are projected back onto $SO(3)$ via singular value decomposition.
+Here, $t$ indexes frames from 1 to $T$; $\mathbf{y}_t$ is the observed value and $\mathbf{z}_t$ its smoothed estimate. The weight $w_t$ represents detection confidence, while $\tilde{w}_t^{(k)}$ is that confidence adjusted at iteration $k$ to reduce the influence of large residuals. The residual $r_t^{(k-1)}$ is the root-mean-square difference between observation and estimate from the previous iteration; $\delta$ is the robust scale ($0.15$ for rotations, $0.03$ for wrist coordinates), and $\lambda$ controls smoothing strength (defaults before tuning: $10$ for rotations and wrist ray, $50$ for wrist log-depth, across $4$ reweighting iterations). The notation $\|\cdot\|_2$ is the Euclidean norm, or straight-line magnitude. Smoothed rotation matrices are projected back onto $SO(3)$, the set of valid three-dimensional rotation matrices, using singular value decomposition (SVD), a matrix factorization used here to find the nearest valid rotation.
 
 **Learned corrections and output bounds.** Both learned corrections share a compact 4-block residual temporal convolutional network (58,371 parameters) with zero-initialized output weights so that epoch 0 reproduces the structured initializer identically. The proposed output bounds constrain corrections while retaining a useful search range; they are design limits rather than values derived from a physical model or the mean initial error:
 
-* **Orientation bound ($\pm 0.2\text{ rad}$ per axis):** This is approximately $\pm 11.5^\circ$ per component. The correction $\boldsymbol{\delta}_t \in \mathbb{R}^3$ updates only the MANO root rotation:
+* **Orientation bound ($\pm 0.2\text{ rad}$ per axis):** This is approximately $\pm 11.5^\circ$ per component. The correction $\boldsymbol{\delta}_t \in \mathbb{R}^3$ is a three-component rotation vector, with one component for each axis. It updates only the MANO root rotation, which rotates the whole hand around the wrist:
 
 $$R_{\text{root}, t}^{\text{ref}} = R_{\text{root}, t}^{\text{init}} \exp\!\left([\boldsymbol{\delta}_t]_\times\right) \tag{3.3}$$
 
 
 
-Because $R_{\text{root}, t}^{\text{ref}} \in SO(3)$ acts rigidly about the wrist, all intra-hand bone lengths and apertures remain invariant.
+In Equation (3.3), $R_{\text{root}, t}^{\text{init}}$ is the initializer's root-rotation matrix and $R_{\text{root}, t}^{\text{ref}}$ is the corrected matrix. The exponential maps the rotation vector to a rotation matrix; $[\boldsymbol{\delta}_t]_\times$ is the skew-symmetric matrix representing the cross product with that vector. Since the corrected matrix belongs to $SO(3)$, it is a valid rigid rotation about the wrist, so all intra-hand bone lengths and apertures remain invariant.
 * **Wrist bounds ($\pm 0.02$ ray, $\pm 0.05$ log-depth):** Restricts normalized image-ray shifts to $\pm 0.02$ and multiplicative depth scaling ($\exp(\pm 0.05)$) to roughly $\pm 5\%$ per frame.
 
 **Table 3.5** Learned-correction configuration
@@ -438,6 +441,8 @@ Because $R_{\text{root}, t}^{\text{ref}} \in SO(3)$ acts rigidly about the wrist
 | Optimiser | AdamW, lr 3e-4, weight decay 1e-4, batch 32, gradient clip 1 | same, with ReduceLROnPlateau (factor 0.5, patience 5, minimum 1e-6) |
 | Stopping | 15 epochs without an eligible improvement, maximum 100 | same |
 | Seed | 42 | 42 |
+
+In Table 3.5, Conv1D applies learned filters across adjacent frames; dilation spaces out the frames sampled by a filter so it can use wider context. A residual block adds its input to the transformed signal, helping preserve the original estimate. LayerNorm (layer normalization) rescales intermediate values, and GELU (Gaussian error linear unit) is the nonlinear function applied between layers. The tanh function maps outputs to a bounded range, which enforces the correction limits. Zero-initialized output weights make the initial network predict no correction. An epoch is one pass through the training examples. AdamW is the algorithm used to update model weights during training; its learning rate controls the update size, weight decay discourages unnecessarily large weights, batch size is the number of training examples processed together, and gradient clipping limits unusually large updates. ReduceLROnPlateau lowers the learning rate when validation performance stops improving.
 
 No model other than the two small correction networks is trained. WiLoR-mini is used strictly as released.
 
@@ -465,17 +470,17 @@ No model other than the two small correction networks is trained. WiLoR-mini is 
 
 *Independent variables:* method (raw, linear, savgol, one_euro, structured_init); subject. *Dependent variables:* the metrics of Section 3.8.
 
-*Tuning protocol.* Each smoothing family is tuned on the validation subject with 20 Optuna TPE trials (seed 42). Savitzky-Golay searches odd windows 5 to 31 and orders 2 to 4. One Euro searches cutoff 0.3 to 30 Hz (log scale) and speed coefficient 0 to 20. The structured initializer searches each of its three smoothing strengths over {0, 0.1, 1, 10, 100}. Every family minimizes the same normalized score relative to linear interpolation on detected frames:
+*Tuning protocol.* Each smoothing family is tuned on the validation subject with 20 Optuna TPE trials (seed 42). Savitzky-Golay searches odd windows 5 to 31 and orders 2 to 4. One Euro searches cutoff 0.3 to 30 Hz (log scale) and speed coefficient 0 to 20. The structured initializer searches each of its three smoothing strengths over {0, 0.1, 1, 10, 100}. Every family minimizes the same normalized score relative to linear interpolation on detected frames. Optuna's TPE sampler (tree-structured Parzen estimator) proposes new parameter settings based on the results of earlier trials:
 
 $$S_{\text{tune}} = 0.25\,\tilde{E}_{\text{pose}} + 0.15\,\tilde{E}_{\text{ap}} + 0.10\,\tilde{E}_{\text{acc,pose}} + 0.25\,\tilde{E}_{\text{vel,wrist}} + 0.25\,\tilde{E}_{\text{acc,wrist}} \tag{3.4}$$
 
-where each $\tilde{E}_{(\cdot)}$ is the candidate's error divided by the linear-interpolation baseline error. Candidates are feasible only if pose, wrist and depth errors stay within 110% of linear interpolation, bone-length error within linear + 0.5 mm, and aperture error within linear + 0.1 mm. If no candidate is feasible, tuning fails loudly instead of deploying a poor setting.
+In Equation (3.4), $E_{\text{pose}}$ is joint-pose error, $E_{\text{ap}}$ is aperture error, $E_{\text{acc,pose}}$ is pose-acceleration error, and $E_{\text{vel,wrist}}$ and $E_{\text{acc,wrist}}$ are wrist-velocity and wrist-acceleration errors. A tilde marks each error normalized by its corresponding linear-interpolation baseline. The coefficients are the weights assigned to the five normalized measures. Candidates are feasible only if pose, wrist, and depth errors stay within 110% of linear interpolation, bone-length error within linear + 0.5 mm, and aperture error within linear + 0.1 mm. If no candidate is feasible, tuning fails rather than deploying a setting that violates the guards.
 
 ### 3.7.2 RQ2: Whole-Hand Orientation Correction
 
 *Independent variables:* method (structured_init, const_rot_control, orientation_refined). *Dependent variables:* wrist-relative joint error, direct MANO root-orientation geodesic error, palm-frame fingertip error, aperture error and bone-length error.
 
-The correction acts only on the MANO root rotation of the initializer, retaining finger rotations, shape and wrist translation. Training minimizes the scale-normalized wrist-relative joint error ($\sigma_p = 0.03\text{ m}$) plus first- and second-difference temporal errors ($\sigma_d = 0.003\text{ m}$, weight $0.5$ each) and a bounded-output penalty on the raw network logits $\mathbf{u}_t$:
+The correction acts only on the MANO root rotation of the initializer, retaining finger rotations, shape, and wrist translation. Training minimizes the scale-normalized wrist-relative joint error ($\sigma_p = 0.03\text{ m}$) plus first- and second-difference temporal errors ($\sigma_d = 0.003\text{ m}$, weight $0.5$ each) and a bounded-output penalty on the raw network logits $\mathbf{u}_t$, the network's values before they are mapped to bounded corrections. In Equation (3.5), $\hat{\mathbf{J}}_t^{\text{rel}}$ denotes the predicted wrist-relative joint coordinates at frame $t$, and $\mathbf{J}_t^{\text{rel}}$ denotes the ground-truth coordinates. The hat marks a prediction; “relative” means each pose has had its own wrist position subtracted. $V$ is the set of valid frames, $|V|$ is the number of those frames, and $V_m$ is the set of valid frame sequences for the $m$th finite difference. The operator $\Delta^m$ computes the finite difference of order $m$: the first difference measures change, and the second measures change in change. The $L_1$ norm, written $\|\cdot\|_1$, sums absolute coordinate errors. The scales $\sigma_p$ and $\sigma_d$ put position and temporal errors on defined reference scales.
 
 $$\mathcal{L}_{\text{ori}} = \frac{1}{|V|} \sum_{t \in V} \frac{\|\hat{\mathbf{J}}_t^{\text{rel}} - \mathbf{J}_t^{\text{rel}}\|_1}{\sigma_p} + 0.5 \sum_{m \in \{1, 2\}} \frac{1}{|V_m|} \sum_{t \in V_m} \frac{\|\Delta^m \hat{\mathbf{J}}_t^{\text{rel}} - \Delta^m \mathbf{J}_t^{\text{rel}}\|_1}{\sigma_d} + \frac{0.02}{17} \frac{1}{|V|} \sum_{t \in V} \|\mathbf{u}_t\|_2^2 \tag{3.5}$$
 
@@ -489,15 +494,15 @@ where $V$ and $V_m$ denote valid ground-truth frames and valid finite-difference
 
 *Independent variables:* method (structured_init, wrist_refined, refined). *Dependent variables:* wrist position, depth, velocity and acceleration errors; displacement errors over 1, 3 and 10 frames; speed ratios; slow-motion speed; wrist lag.
 
-The correction is supervised on trajectory shape after subtracting each training window's mean prediction-to-ground-truth error:
+The correction is supervised on trajectory shape after subtracting each training window's mean prediction-to-ground-truth error. In Equation (3.6), $\hat{\mathbf{p}}_t$ is the predicted wrist position and $\mathbf{p}_t$ its ground-truth position; the overbar is the average prediction error across valid frames $V$. The scale $\sigma_w$ normalizes wrist-position errors, and $\mathbf{u}_t$ again denotes the network's unbounded output. The loss therefore emphasizes changes in the wrist path rather than a constant offset.
 
 $$\mathcal{L}_{\text{wrist}} = \frac{1}{|V|} \sum_{t \in V} \frac{\|(\hat{\mathbf{p}}_t - \mathbf{p}_t) - \overline{(\hat{\mathbf{p}} - \mathbf{p})}_V\|_1}{\sigma_w} + 0.5 \sum_{m \in \{1, 2\}} \frac{1}{|V_m|} \sum_{t \in V_m} \frac{\|\Delta^m \hat{\mathbf{p}}_t - \Delta^m \mathbf{p}_t\|_1}{\sigma_w} + \frac{0.02}{17} \frac{1}{|V|} \sum_{t \in V} \|\mathbf{u}_t\|_2^2 \tag{3.6}$$
 
-with $\sigma_w = 0.005\text{ m}$. Subtracting the window mean prevents the training objective from fitting a subject-specific constant depth offset. At inference, the mean predicted correction over each supported segment $[a, b)$ will be subtracted so that average segment placement remains that of the initializer without ground truth:
+with $\sigma_w = 0.005\text{ m}$. Subtracting the window mean prevents the training objective from fitting a subject-specific constant depth offset. At inference, the mean predicted correction over each supported segment $[a, b)$ will be subtracted so that average segment placement remains that of the initializer without ground truth. In Equation (3.7), $a$ is the first frame in the segment and $b$ is the first frame after it; $\tau$ indexes each frame from $a$ through $b-1$. The value $\hat{\mathbf{p}}_t$ is the corrected wrist position before anchoring, and $\mathbf{p}_t^{\text{init}}$ is the initializer's wrist position. The anchored position subtracts the segment's average correction:
 
 $$\hat{\mathbf{p}}_t^{\text{anchored}} = \hat{\mathbf{p}}_t - \frac{1}{b - a} \sum_{\tau = a}^{b - 1} \left(\hat{\mathbf{p}}_\tau - \mathbf{p}_\tau^{\text{init}}\right) \tag{3.7}$$
 
-This whole-segment anchoring makes the method offline.
+This whole-segment anchoring uses the full segment, including later frames, so the method is offline.
 
 *Checkpoint selection.* The eligible checkpoint minimizing equal-weighted normalized wrist velocity and acceleration errors is chosen. Eligibility requires wrist position error within the initializer + 0.5 mm, speed-ratio deviation from one within the initializer's deviation + 0.05, and the joint, bone and aperture limits above.
 
@@ -512,6 +517,8 @@ This whole-segment anchoring makes the method offline.
 The full procedure of Sections 3.7.1 to 3.7.3 (constant-rotation fit, 20-trial tuning per family, training of both corrections, guarded selection and policy freezing) will be repeated independently in each fold (Table 3.3). All policies will be frozen before outer-test scoring. Paired differences against the structured initializer will be bootstrapped over subjects. The results chapter will report, per subject and fold, which checkpoints were selected and where initializer fallback occurred.
 
 ## 3.8 Evaluation Metrics Summary
+
+A geodesic rotation error is the smallest angle needed to rotate one orientation into the other. In the formula in Table 3.7, $R_{\text{GT}}$ is the ground-truth rotation matrix, $R_{\text{pred}}$ is the predicted rotation matrix, $\operatorname{tr}$ is the sum of the diagonal entries, and $\arccos$ is the inverse cosine; together they give angle $\theta$. The superscript $\top$ means matrix transpose. MAE means mean absolute error, the average size of the absolute differences. The metrics below also measure position, shape, motion, and data coverage.
 
 **Table 3.7** Evaluation metrics
 
@@ -658,7 +665,7 @@ Wrist lag is the offset over ±5 frames that minimizes the mean squared differen
 
 For visual inspection, the demonstration computes two additional intermediates: fixed hand shape, and fixed shape with rotation smoothing. These are not part of the saved quantitative study.
 
-The export command writes per-recording trajectory archives with camera-space joints, wrist and MANO parameters, support masks and unit/frame metadata. A Streamlit application demonstrates the pipeline on ARCTIC and user-supplied clips, with optional camera calibration. The demo is a supporting artefact: its output on new footage has no accuracy claim without an independent reference.
+The export command writes per-recording trajectory archives with camera-space joints, wrist and MANO parameters, support masks and unit/frame metadata. The Streamlit prototype provides a workflow for selecting an ARCTIC recording or user-supplied clip, processing it with the available refinement stages, inspecting the resulting hand motion in projected video and 3D views, and exporting the trajectories. Guided camera calibration is available for user-supplied footage. Section 4.10 describes the demonstration interface and its outputs in more detail. New-footage results have no accuracy claim without an independent reference.
 
 
 ## 4.8 Implementation Checks
@@ -667,7 +674,7 @@ Automated tests cover coordinate and handedness conventions, MANO round trips, b
 
 ## 4.9 Results and Evaluation
 
-All results below are taken from the saved deployment-run (`work/study/eval_test/`) and three-fold (`work/cross_subject/`) evaluation artefacts. Lower errors are better; a speed ratio of one matches ground truth. Interpret subject-level results in light of the development exposure described in Section 1.3.
+All results below are taken from the saved deployment-run (`work/study/eval_test/`) and three-fold (`work/cross_subject/`) evaluation artefacts. In comparative tables, bold marks the best value within each metric: lower errors, speed ratios closest to one, and wrist lag closest to zero. Paired ties are bolded on both sides. Interpret subject-level results in light of the development exposure described in Section 1.3.
 
 ### 4.9.1 Held-Out Subject (Deployment Run, s06, 36 recordings)
 
@@ -675,14 +682,14 @@ All results below are taken from the saved deployment-run (`work/study/eval_test
 
 | Measure | Structured initializer | Complete refinement | Change |
 | --- | --- | --- | --- |
-| Wrist-relative joint error (mm) | 17.990 | 11.918 | −6.072 (−33.8%) |
-| Palm-frame fingertip error (mm) | 17.278 | 17.278 | 0 |
-| Aperture error (mm) | 9.172 | 9.172 | 0 |
-| Wrist position error (mm) | 37.276 | 36.406 | −0.870 (−2.3%) |
-| Wrist velocity error (mm/s) | 82.432 | 73.611 | −8.821 (−10.7%) |
-| Wrist acceleration error (mm/s²) | 1297.510 | 1259.417 | −38.093 (−2.9%) |
-| Root-orientation geodesic error (degrees) | 10.465 | 7.831 | −2.634 (−25.2%) |
-| Wrist speed relative to ground truth | 0.940 | 0.882 | −0.058 |
+| Wrist-relative joint error (mm) | 17.990 | **11.918** | −6.072 (−33.8%) |
+| Palm-frame fingertip error (mm) | **17.278** | **17.278** | 0 |
+| Aperture error (mm) | **9.172** | **9.172** | 0 |
+| Wrist position error (mm) | 37.276 | **36.406** | −0.870 (−2.3%) |
+| Wrist velocity error (mm/s) | 82.432 | **73.611** | −8.821 (−10.7%) |
+| Wrist acceleration error (mm/s²) | 1297.510 | **1259.417** | −38.093 (−2.9%) |
+| Root-orientation geodesic error (degrees) | 10.465 | **7.831** | −2.634 (−25.2%) |
+| Wrist speed relative to ground truth | **0.940** | 0.882 | −0.058 |
 
 The orientation correction was selected at epoch 1 (training ran 16 epochs) and the wrist correction at epoch 5 (20 epochs), and the policy was frozen before the 36 s06 recordings were evaluated. The signed wrist depth bias is −24.21 mm. Root orientation is measured directly via the SO(3) geodesic angle in Table 3.7 between the predicted MANO root matrix and ARCTIC’s ground-truth root matrix after conversion to a common camera frame (ARCTIC’s camera rotation is used only for scoring, never supplied to the model). The fixed-rotation control scores 10.471° on this metric: despite its strong joint-error gain, it does not reduce this direct angle error (paired 95% interval for the change: −0.58° to +0.63°). The learned correction reduces the angle by 2.634° (paired 95% interval: −3.03° to −2.20° across the 36 recordings).
 
@@ -696,11 +703,11 @@ The orientation correction was selected at epoch 1 (training ran 16 epochs) and 
 | Linear gap filling | 18.179 | 17.560 | 9.299 |
 | Savitzky-Golay (tuned) | 18.193 | 17.511 | 9.388 |
 | One Euro (tuned) | 18.477 | 17.577 | 9.505 |
-| Structured initializer | 17.990 | 17.278 | 9.172 |
-| Fixed-rotation control | 13.979 | 17.278 | 9.172 |
-| Orientation correction | 11.918 | 17.278 | 9.172 |
-| Wrist correction | 17.990 | 17.278 | 9.172 |
-| Complete refinement | 11.918 | 17.278 | 9.172 |
+| Structured initializer | 17.990 | **17.278** | **9.172** |
+| Fixed-rotation control | 13.979 | **17.278** | **9.172** |
+| Orientation correction | **11.918** | **17.278** | **9.172** |
+| Wrist correction | 17.990 | **17.278** | **9.172** |
+| Complete refinement | **11.918** | **17.278** | **9.172** |
 
 **4.2b Wrist movement**
 
@@ -708,27 +715,33 @@ The orientation correction was selected at epoch 1 (training ran 16 epochs) and 
 | --- | --- | --- | --- | --- | --- |
 | Raw WiLoR | 38.285 | 208.807 | 9046.661 | 1.469 | 0.097 |
 | Linear gap filling | 38.285 | 208.807 | 9046.661 | 1.469 | 0.097 |
-| Savitzky-Golay (tuned) | 37.981 | 102.678 | 1849.628 | 1.012 | 0.056 |
+| Savitzky-Golay (tuned) | 37.981 | 102.678 | 1849.628 | **1.012** | **0.056** |
 | One Euro (tuned) | 39.333 | 132.420 | 3438.429 | 1.067 | 1.056 |
 | Structured initializer | 37.276 | 82.432 | 1297.510 | 0.940 | 0.069 |
 | Fixed-rotation control | 37.276 | 82.432 | 1297.510 | 0.940 | 0.069 |
 | Orientation correction | 37.276 | 82.432 | 1297.510 | 0.940 | 0.069 |
-| Wrist correction | 36.406 | 73.611 | 1259.417 | 0.882 | 0.083 |
-| Complete refinement | 36.406 | 73.611 | 1259.417 | 0.882 | 0.083 |
+| Wrist correction | **36.406** | **73.611** | **1259.417** | 0.882 | 0.083 |
+| Complete refinement | **36.406** | **73.611** | **1259.417** | 0.882 | 0.083 |
 
 Raw and linear gap filling match on this detected-frame subset because interpolation only changes missing-frame values. Pose-velocity lag is −0.014 frames for the initializer and complete refinement. A training-fitted depth-offset control worsened s06 wrist placement; its fit and scores are retained in Appendix C.
 
-**Figure 4.5** Projected 2D and camera-space 3D comparison for a representative held-out s06 grasp frame. Each method is shown alongside ground truth; dotted traces indicate ground-truth joints. A shared 3D scale makes wrist translation and hand orientation differences comparable across methods.
+**Figure 4.5** 2D and camera-space 3D hand-pose comparison for s06 microwave-grasp frame 460.
 
-![Raw WiLoR, structured MANO initializer, complete refinement and ground truth on a held-out s06 grasp frame.](docs/report_figures/qualitative_comparison.png)
+![Zoomed 2D and 3D overlays for raw, initialized, refined, and ground-truth poses at frame 460.](docs/report_figures/qualitative_comparison.png)
 
-**Figure 4.6** s06 method ladder across pose, wrist accuracy and motion-preservation metrics. The speed-ratio and lag panels use reference lines at 1 and 0.
+Frame 460 was selected across s06 recordings from high-scoring structural candidates where refinement reduced projected, wrist-relative, and absolute camera-space joint errors; it had the largest absolute camera-space reduction. Screening required both hands to be detected and labeled externally visible, at least 18 of 21 joints per hand within a 12-pixel image margin, minimum hand-size and inter-hand separation, and a grasp-like thumb–index configuration. Mean camera-space error across 21 joints per hand is 58.2 mm for raw WiLoR and 34.5 mm after complete refinement; wrist-relative error is 16.5 mm and 10.7 mm, respectively. Mean 2D reprojection error across the 20 non-wrist joints per hand is 8.8 pixels and 7.6 pixels, respectively. Solid colored traces show predictions; outlined white markers and dotted traces show ground truth. Thin red segments connect raw and refined joints to ground truth in the 3D panels. A shared 3D scale makes wrist translation and hand orientation differences comparable across methods.
+
+**Figure 4.6** s06 method ladder for pose, wrist-accuracy, and movement-preservation metrics.
 
 ![s06 method ladder across pose, wrist accuracy and motion preservation metrics.](docs/report_figures/method_ladder.png)
 
-**Figure 4.7** Wrist-speed trace and nine-frame median speed ratio on a representative s06 recording. This shows the movement suppression alongside frame-level variation.
+The speed-ratio panel marks 1 as a match to ground truth, and the lag panel marks zero offset.
 
-![Wrist speed trace and nine-frame median speed ratio on a representative s06 recording.](docs/report_figures/wrist_speed.png)
+**Figure 4.7** Wrist-speed comparison for s06 capsule-machine grasp.
+
+![Mean wrist-speed traces and initializer/refinement speed ratios for both hands in s06 capsule-machine grasp.](docs/report_figures/wrist_speed.png)
+
+The traces average both hands over intervals valid for ground truth, the initializer, and complete refinement. The lower panel shows each method's centered nine-frame median speed ratio to ground truth when mean ground-truth speed is at least 0.02 m/s. This recording's bilateral ratios (initializer 0.943; complete refinement 0.881) closely match the s06 averages (0.940; 0.882). The comparison shows refinement reducing some initializer overshoots while lowering average speed further below ground truth.
 
 ### 4.9.2 What the Control Shows (RQ1, RQ2)
 
@@ -744,9 +757,11 @@ Three independently tuned and trained pipelines tested all nine locally labeled 
 
 | Fold and test subjects | Joint error, initializer → refined (mm) | Wrist velocity error, initializer → refined (mm/s) | Wrist selection |
 | --- | --- | --- | --- |
-| 1: s01, s05, s09 | 19.60 → 14.91 | 82.00 → 67.54 | Trained correction |
-| 2: s04, s06, s08 | 20.11 → 14.49 | 74.66 → 63.85 | Trained correction |
-| 3: s02, s07, s10 | 20.28 → 12.88 | 68.82 → 68.82 | Initialiser (fallback) |
+| 1: s01, s05, s09 | 19.60 → **14.91** | 82.00 → **67.54** | Trained correction |
+| 2: s04, s06, s08 | 20.11 → **14.49** | 74.66 → **63.85** | Trained correction |
+| 3: s02, s07, s10 | 20.28 → **12.88** | **68.82** → **68.82** | Initialiser (fallback) |
+
+In fold 3, every trained wrist checkpoint failed the validation speed-ratio guard. With an initializer ratio of 0.9403 and a 0.05 tolerance, the allowed range was 0.8903–1.1097; trained checkpoints ranged from 0.8799 to 0.8885. The selector therefore retained the zero-correction initializer, leaving test wrist velocity unchanged at 68.82 mm/s.
 
 **Table 4.4** Nine-subject method comparison, equal-subject averages (n=9)
 
@@ -756,21 +771,21 @@ Three independently tuned and trained pipelines tested all nine locally labeled 
 | Savitzky-Golay | 20.036 | 64.789 | 1414.392 | 95.330 | 1626.827 | 1.152 |
 | One Euro | 20.274 | 76.671 | 2331.260 | 125.690 | 3681.753 | 1.261 |
 | Structured stabilizer | 19.995 | 55.681 | 1138.044 | 75.159 | 1079.206 | 1.080 |
-| Complete refinement | 14.093 | 49.786 | 1095.923 | 66.736 | 1070.747 | 1.038 |
+| Complete refinement | **14.093** | **49.786** | **1095.923** | **66.736** | **1070.747** | **1.038** |
 
 Against raw WiLoR, the structured stabilizer reduces pose acceleration error by 3,946 mm/s² (paired subject-bootstrap 95% interval −4,195 to −3,668) and wrist velocity error by 123 mm/s (−129 to −116), with both intervals based on nine subjects. Savitzky-Golay also reduces acceleration error substantially, while One Euro is less effective on these data. The complete refinement further reduces joint error from 20.208 to 14.093 mm and improves it for all nine subjects; its additional wrist-acceleration reduction over the stabilizer is small.
 
 The separate orientation result is a reduction in subject-macro root-angle error from 12.450° to 9.530° (−23.5%). Aperture (9.128 mm) and palm-frame fingertip error (18.068 mm) are unchanged, as expected for a root-only rigid rotation.
 
-**Figure 4.8** Wrist-relative joint error by held-out subject. The paired bars show the initializer and complete method for all nine test subjects.
+**Figure 4.8** Wrist-relative joint error for the initializer and complete refinement across nine held-out subjects.
 
 ![Wrist-relative joint error by held-out subject for the initializer and complete method.](docs/report_figures/subject_joint_error.png)
 
-**Figure 4.9** Subject-paired changes in error metrics with 95% bootstrap intervals. Negative values indicate lower error after refinement.
+**Figure 4.9** Subject-paired changes in error metrics with 95% bootstrap intervals.
 
 ![Subject-paired changes in error metrics with 95% bootstrap intervals.](docs/report_figures/subject_paired_intervals.png)
 
-Joint error improves for all nine subjects, including against the training-fitted fixed-rotation control. Wrist position and velocity improve for six subjects. In the third fold, every seed-42 wrist candidate failed the validation guards, so the initializer was retained for its three subjects. Wrist acceleration improves for four subjects, worsens slightly for two and is unchanged for three. The subject-bootstrap interval for the overall acceleration difference is about −16.72 to −1.21 mm/s² (mean −8.46), which excludes zero but is small relative to the initializer's 1079 mm/s². The mean absolute deviation of subject wrist-speed ratios from one decreases from 0.093 to 0.069.
+Negative differences in Figure 4.9 indicate lower errors after refinement. Joint error improves for all nine subjects, including against the training-fitted fixed-rotation control. Wrist position and velocity improve for six subjects. In the third fold, every seed-42 wrist candidate failed the validation guards, so the initializer was retained for its three subjects. Wrist acceleration improves for four subjects, worsens slightly for two and is unchanged for three. The subject-bootstrap interval for the overall acceleration difference is about −16.72 to −1.21 mm/s² (mean −8.46), which excludes zero but is small relative to the initializer's 1079 mm/s². The mean absolute deviation of subject wrist-speed ratios from one decreases from 0.093 to 0.069.
 
 Training variability was checked by retraining both networks with two further seeds (43 and 44) on the same folds (Table C.4). Joint-error variation across the three seeds is small (SD 0.021 mm). Wrist velocity varies more (SD 2.69 mm/s), while wrist-position, acceleration and speed-ratio estimates are comparatively stable.
 
@@ -784,9 +799,11 @@ Refinement-only timing was measured on the workstation described in Section 3.10
 
 **Table 4.5** Refinement runtime for one 24.7 s recording
 
+For runtime, lower time and seconds per video-second and higher frame rate indicate faster execution.
+
 | Method | Where it runs | Median time (s) | Seconds per video-second | Frames per second |
 | --- | --- | --- | --- | --- |
-| Structured initializer | CPU | 0.450 | 0.0182 | 1,646 |
+| Structured initializer | CPU | **0.450** | **0.0182** | **1,646** |
 | Orientation correction (initializer + network) | CPU and GPU | 0.616 | 0.0249 | 1,203 |
 | Wrist correction (initializer + network) | CPU and GPU | 0.452 | 0.0183 | 1,640 |
 | Complete refinement | CPU and GPU | 0.641 | 0.0260 | 1,156 |
@@ -801,12 +818,12 @@ All 301 cached evaluation recordings contain mesh-based object and contralateral
 
 | Subset | Method | Joint error (mm) | Pose acceleration error (mm/s²) | Wrist position (mm) | Wrist velocity (mm/s) | Wrist acceleration error (mm/s²) | Speed ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Clear | Raw WiLoR | 17.545 | 4822.261 | 33.768 | 178.631 | 7486.797 | 1.249 |
+| Clear | Raw WiLoR | 17.545 | 4822.261 | **33.768** | 178.631 | 7486.797 | 1.249 |
 | Clear | Structured stabilizer | 17.517 | 1408.639 | 33.999 | 87.615 | 1265.834 | 1.034 |
-| Clear | Complete refinement | 12.384 | 1288.618 | 34.571 | 76.807 | 1209.086 | 1.014 |
+| Clear | Complete refinement | **12.384** | **1288.618** | 34.571 | **76.807** | **1209.086** | **1.014** |
 | Occluded | Raw WiLoR | 20.148 | 5744.360 | 43.056 | 225.230 | 10096.028 | 1.924 |
-| Occluded | Structured stabilizer | 19.878 | 933.442 | 41.633 | 76.631 | 975.345 | 1.174 |
-| Occluded | Complete refinement | 14.958 | 943.918 | 38.870 | 67.176 | 1007.338 | 1.101 |
+| Occluded | Structured stabilizer | 19.878 | **933.442** | 41.633 | 76.631 | **975.345** | 1.174 |
+| Occluded | Complete refinement | **14.958** | 943.918 | **38.870** | **67.176** | 1007.338 | **1.101** |
 
 Raw pose acceleration error rises by 922 mm/s² from clear to occluded frames (4822 to 5744; +19%; paired subject-bootstrap 95% interval for occluded minus clear: 199 to 1645 mm/s², n=7). Raw wrist acceleration also rises (7487 to 10096 mm/s²), but its paired interval includes zero (−176 to 5797 mm/s²). The raw wrist speed ratio increases from 1.249 to 1.924. This supports higher raw pose jitter under the available external-occlusion labels; the wrist-acceleration evidence is less conclusive. After structured stabilization, pose and wrist acceleration errors are lower in the occluded subset than in the clear subset. The assembled wrist correction lowers wrist velocity error in both groups, while wrist placement and acceleration remain mixed. On deployment subject s06, occluded-frame joint error falls from 19.93 to 14.67 mm, but wrist speed is suppressed (ratio 0.861) and acceleration error rises from 1404 to 1449 mm/s². These results do not support a universal claim that every temporal error worsens under occlusion.
 
@@ -818,7 +835,13 @@ Raw pose acceleration error rises by 922 mm/s² from clear to occluded frames (4
 * **RQ4.** Wrist-relative joint error improves for all nine outer-test subjects. The direct root-angle error falls from 10.47° to 7.83° on s06 and averages 9.50° over the repeated-seed outer-fold runs (seeds 43 and 44). Wrist-movement gains depend on validation selection and show greater seed variation than joint error.
 
 
-## 4.10 Results Summary
+## 4.10 Prototype Demonstration
+
+The Streamlit prototype provides two workflows: exploring held-out ARCTIC recordings and processing user-supplied footage. In dataset mode, it loads the saved prediction and the model for the fold in which that recording was held out. In footage mode, it processes a clip with the deployment model and offers optional camera calibration. Both modes expose the available method outputs for comparison.
+
+The interface supports synchronized 2D projected-video and interactive 3D inspection, wrist and aperture trajectory plots, support and motion diagnostics, and trajectory export. When a matching independent reference is available, the app can also display clip-level error metrics; without one, it reports coverage and motion curves rather than accuracy. User-footage outputs are stored separately from the research evaluation results. The prototype is intended for offline inspection and output generation, and does not establish real-time performance or accuracy on new footage.
+
+## 4.11 Results Summary
 
 The implementation enforces split, geometry and policy checks. Evaluation shows that structured stabilization provides the largest temporal improvement, while the orientation correction improves pose and root-angle error. Wrist correction gains are smaller and subject-dependent.
 
@@ -852,13 +875,29 @@ The study contributes a hand-specific refinement pipeline that separates tempora
 
 ## 5.4 Limitations and Future Work
 
-The evaluation is exploratory because the available subjects informed development and ARCTIC's official test subject has no released ground truth (Section 1.3). Pose accuracy is evaluated on WiLoR-mini and ARCTIC egocentric view 0. The method is offline and camera-space; finger articulation and absolute depth bias are not corrected, and wrist correction can suppress movement on a held-out subject. The prototype demonstrates processing and visual inspection, but is not a validated real-time or robot-control system.
+The evaluation is exploratory because the available subjects informed development and ARCTIC's official test subject has no released ground truth (Section 1.3). It covers nine locally labeled subjects and one egocentric view from one dataset, using frozen WiLoR-mini predictions; performance on other estimators, views and populations is unknown. Evaluation on additional datasets, viewpoints and independently held-out subjects is needed to assess generalization beyond this setting.
 
-The next steps are to test on additional subjects or datasets and run a receptive-field ablation to determine whether temporal context contributes to the learned orientation gain. A causal version and independent reference data for new footage are longer-term extensions.
+The method also has representational and temporal limits. Its output is in camera coordinates, so it does not provide world-space motion or separate hand motion from camera motion. The learned pose stage adjusts root orientation but leaves finger articulation unchanged, and the wrist correction does not remove absolute depth bias. Gap filling is limited to short, bounded gaps; long, leading and trailing gaps remain unsupported. Future work could add independently validated camera-motion handling, improve finger and depth estimates, and assess adaptive gap handling against independent references.
 
-## 5.5 Implementation Lessons
+Movement preservation remains uncertain across subjects. The wrist-speed guard is evaluated on a validation subject, yet the held-out s06 results show suppression, and fold 3 retained the initializer because its trained wrist checkpoints failed the guard. Thus, lower motion error does not by itself establish that intended movement is preserved, and the learned wrist stage does not improve every fold. More independent validation subjects and movement-focused references are needed to refine the guard and test when the learned correction should be used.
 
-Several early defects illustrate the need for a careful protocol. Crop-to-camera conversion and frame pairing had to be verified before accuracy evaluation, a rotation convention mismatch required a round-trip check, and an acceleration-only objective favored over-smoothed motion. The final pipeline uses explicit coordinate checks, shared fidelity guards, and movement metrics alongside acceleration. A training-fitted constant-rotation control also helps distinguish joint-error gains from direct root-angle improvement. Coordinate conventions and smoothing objectives should be validated before adding model complexity.
+The source of the orientation gain is also not fully isolated. The constant-rotation control and direct root-angle metric show that the learned stage improves orientation beyond a persistent offset on the reported data, but the study does not establish how much of that gain depends on temporal context. A receptive-field ablation and evaluation across additional subjects would help answer this question.
+
+The method and its prototype are offline. Although the measured refinement throughput exceeds the duration of the input video, the temporal network uses future frames and the initializer smooths whole segments, so this result does not establish live-processing latency. The prototype supports processing and visual inspection, but its results on new footage have no accuracy claim without an independent reference and it is not a validated robot-control system. A causal or windowed implementation, followed by separate latency, motion-fidelity and end-to-end application evaluation, would be needed before making real-time or control claims.
+
+Computing resources were limited to the workstation described in Section 3.10; access to more capable hardware was unavailable for exploring whether additional compute could support a more responsive implementation. The reported timing covers refinement only, excluding WiLoR inference, image decoding and video I/O, and does not quantify peak memory or training cost. On the available workstation, the CPU-based initializer accounts for about 70% of measured refinement time, while the small correction networks offer little opportunity to benefit from the GPU. More capable hardware could enable useful speed and resource comparisons, but would not by itself make this method online: the temporal network uses future frames and the initializer processes whole segments. Future work should benchmark the complete workflow across available hardware, investigate ways to reduce initializer cost, and develop and evaluate an online-compatible method separately.
+
+## 5.5 Issues and Solutions
+
+**Issue: coordinate conversion and frame pairing can invalidate comparisons.** Early checks found problems in crop-to-camera conversion and frame pairing, while a rotation-convention mismatch required a separate correction. **Solution:** the pipeline uses explicit coordinate and pairing checks, and a MANO round-trip guard verifies the conversion before evaluation.
+
+**Issue: optimizing acceleration alone can produce overly smooth motion.** A low acceleration error may reflect attenuation of real movement rather than improved tracking. **Solution:** the final selection protocol combines fidelity guards with movement measures, including wrist speed ratio, and reports motion errors alongside position errors.
+
+**Issue: validation selection can favor a safe fallback even when trained candidates lower velocity error.** In fold 3, all trained wrist candidates failed the speed-ratio guard, so the initializer was retained. **Solution:** the selection policy permits zero correction and exposes the fallback in the fold results; movement preservation is assessed separately from velocity error.
+
+**Issue: joint-position improvement does not by itself show that root orientation improved.** A constant rotation can lower joint error without correcting the estimated orientation. **Solution:** the evaluation includes a training-fitted constant-rotation control and reports direct root-angle error, allowing the learned stage's orientation result to be distinguished from a persistent offset.
+
+**Issue: reused or overlapping data and stale settings can undermine reproducibility.** Tuning and checkpoint selection must remain separate from outer-test evaluation. **Solution:** the workflow freezes split assignments, policies and source and model hashes, and checks that training, validation and test subjects do not overlap before scoring.
 
 ## 5.6 Conclusion
 
@@ -1047,15 +1086,15 @@ All values use detected frames from each subject’s outer-test fold model (not 
 
 | Subject | Joint error (mm) | Wrist position (mm) | Wrist velocity (mm/s) | Wrist acceleration (mm/s²) | Speed ratio |
 | --- | --- | --- | --- | --- | --- |
-| s01 | 19.12 → 16.23 | 45.13 → 43.81 | 81.62 → 66.08 | 1092.73 → 1084.47 | 1.20 → 1.14 |
-| s02 | 19.46 → 14.87 | 40.78 → 40.78 | 68.78 → 68.78 | 928.52 → 928.52 | 1.16 → 1.16 |
-| s04 | 17.21 → 13.44 | 29.93 → 25.66 | 76.62 → 62.37 | 998.12 → 974.76 | 1.04 → 0.99 |
-| s05 | 25.09 → 16.69 | 45.16 → 43.21 | 92.83 → 77.41 | 1272.93 → 1277.28 | 1.14 → 1.06 |
-| s06 | 17.99 → 12.33 | 37.28 → 36.21 | 82.43 → 73.97 | 1297.51 → 1274.19 | 0.94 → 0.89 |
-| s07 | 23.51 → 11.70 | 26.88 → 26.88 | 62.29 → 62.29 | 877.55 → 877.55 | 1.04 → 1.04 |
-| s08 | 25.11 → 17.69 | 60.14 → 59.67 | 64.92 → 55.20 | 1044.33 → 1045.64 | 1.12 → 1.08 |
-| s09 | 14.58 → 11.82 | 31.75 → 27.77 | 71.55 → 59.12 | 1149.19 → 1122.34 | 1.07 → 0.98 |
-| s10 | 17.88 → 12.06 | 27.35 → 27.35 | 75.39 → 75.39 | 1051.97 → 1051.97 | 1.01 → 1.01 |
+| s01 | 19.12 → **16.23** | 45.13 → **43.81** | 81.62 → **66.08** | 1092.73 → **1084.47** | 1.20 → **1.14** |
+| s02 | 19.46 → **14.87** | **40.78** → **40.78** | **68.78** → **68.78** | **928.52** → **928.52** | **1.16** → **1.16** |
+| s04 | 17.21 → **13.44** | 29.93 → **25.66** | 76.62 → **62.37** | 998.12 → **974.76** | 1.04 → **0.99** |
+| s05 | 25.09 → **16.69** | 45.16 → **43.21** | 92.83 → **77.41** | **1272.93** → 1277.28 | 1.14 → **1.06** |
+| s06 | 17.99 → **12.33** | 37.28 → **36.21** | 82.43 → **73.97** | 1297.51 → **1274.19** | **0.94** → 0.89 |
+| s07 | 23.51 → **11.70** | **26.88** → **26.88** | **62.29** → **62.29** | **877.55** → **877.55** | **1.04** → **1.04** |
+| s08 | 25.11 → **17.69** | 60.14 → **59.67** | 64.92 → **55.20** | **1044.33** → 1045.64 | 1.12 → **1.08** |
+| s09 | 14.58 → **11.82** | 31.75 → **27.77** | 71.55 → **59.12** | 1149.19 → **1122.34** | 1.07 → **0.98** |
+| s10 | 17.88 → **12.06** | **27.35** → **27.35** | **75.39** → **75.39** | **1051.97** → **1051.97** | **1.01** → **1.01** |
 
 **Table C.2** Tuned smoothing parameters by fold
 
